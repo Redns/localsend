@@ -1,0 +1,296 @@
+name: Tailscale Fork Release
+
+on:
+  push:
+    tags:
+      - "v*-tailscale.*"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag (e.g. v1.19.2-tailscale.1)"
+        required: true
+        default: "v1.19.2-tailscale.1"
+
+permissions:
+  contents: write
+
+env:
+  FLUTTER_VERSION: "3.41.9"
+
+jobs:
+  meta:
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.info.outputs.version }}
+      tag: ${{ steps.info.outputs.tag }}
+
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: Resolve version and release tag
+        id: info
+        run: |
+          VERSION=$(sed -n 's/^version: \([0-9]*\.[0-9]*\.[0-9]*\).*/\1/p' app/pubspec.yaml)
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            TAG="${{ github.event.inputs.tag }}"
+          else
+            TAG="${GITHUB_REF_NAME}"
+          fi
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+
+  build_windows:
+    needs: meta
+    runs-on: windows-latest
+
+    steps:
+      - name: Fix long file paths
+        run: git config --system core.longpaths true
+
+      - name: Checkout repository
+        uses: actions/checkout@v6
+
+      - name: Install unzip
+        run: choco install unzip --no-progress -y
+
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          channel: "stable"
+
+      - name: Ensure Rust toolchain
+        working-directory: packages/localsend_isolates
+        run: rustup show
+
+      - name: Build MSIX helper
+        run: |
+          $makepri = Get-ChildItem 'C:\Program Files (x86)\Windows Kits\10\bin\10.*\x64\makepri.exe' | Select-Object -Last 1
+          & $makepri.FullName new /pr support\build\msix\content /cf support\build\msix\priconfig.xml /mn support\build\msix\content\AppxManifest.xml /of support\build\msix\content\resources.pri /o
+          & 'C:\Program Files (x86)\Windows Kits\10\App Certification Kit\makeappx.exe' pack /o /d support\build\msix\content /nv /p app\windows\localsend_msix_helper.msix
+
+      - name: Dependencies
+        working-directory: app
+        run: flutter pub get
+
+      - name: Compile for Windows
+        working-directory: app
+        run: flutter build windows
+
+      - name: Prepare Inno Setup payload and compile installer (unsigned)
+        run: |
+          $version = "${{ needs.meta.outputs.version }}"
+          New-Item -ItemType Directory -Force -Path "${{ runner.temp }}\inno" | Out-Null
+          Copy-Item -Path "app\build\windows\x64\runner\Release\*" -Destination "${{ runner.temp }}\inno" -Recurse
+          Copy-Item -Path "app\assets\packaging\logo.ico" -Destination "${{ runner.temp }}\inno"
+          Copy-Item -Path "support\build\windows\x64\*" -Destination "${{ runner.temp }}\inno" -Recurse
+          New-Item -ItemType Directory -Force -Path "${{ runner.temp }}\inno-result" | Out-Null
+          iscc /DSkipSignTool /DSkipMsixHelper "/DPayloadDir=${{ runner.temp }}\inno" "/DResultDir=${{ runner.temp }}\inno-result" support\scripts\compile_windows_exe-inno.iss
+          Rename-Item -Path "${{ runner.temp }}\inno-result\localsend.exe" -NewName "LocalSend-$version-windows-x86-64.exe"
+
+      - name: Build portable ZIP (unsigned)
+        run: |
+          $version = "${{ needs.meta.outputs.version }}"
+          $portableDir = "${{ runner.temp }}\portable"
+          New-Item -ItemType Directory -Force -Path $portableDir | Out-Null
+          Copy-Item -Path "app\build\windows\x64\runner\Release\*" -Destination $portableDir -Recurse
+          Set-Content -Path "$portableDir\settings.json" -Value "{}" -NoNewline
+          Copy-Item -Path "support\build\windows\x64\msvcp140.dll" -Destination $portableDir
+          Copy-Item -Path "support\build\windows\x64\vcruntime140.dll" -Destination $portableDir
+          Copy-Item -Path "support\build\windows\x64\vcruntime140_1.dll" -Destination $portableDir
+          Remove-Item -Force -ErrorAction SilentlyContinue "$portableDir\localsend_msix_helper.msix", "$portableDir\install_msix_helper.ps1", "$portableDir\localsend_app.exe.manifest"
+          Compress-Archive -Path "$portableDir\*" -DestinationPath "${{ runner.temp }}\inno-result\LocalSend-$version-windows-x86-64.zip"
+
+      - name: Upload Windows artifacts
+        uses: actions/upload-artifact@v6
+        with:
+          name: windows-x86-64-result
+          path: |
+            ${{ runner.temp }}\inno-result\LocalSend-${{ needs.meta.outputs.version }}-windows-x86-64.exe
+            ${{ runner.temp }}\inno-result\LocalSend-${{ needs.meta.outputs.version }}-windows-x86-64.zip
+          if-no-files-found: error
+
+  build_macos:
+    needs: meta
+    runs-on: macos-latest
+
+    steps:
+      - uses: actions/checkout@v6
+
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          channel: "stable"
+
+      - name: Ensure Rust toolchain
+        working-directory: packages/localsend_isolates
+        run: rustup show
+
+      - name: Dependencies
+        working-directory: app
+        run: flutter pub get
+
+      - name: Compile for macOS
+        working-directory: app
+        run: flutter build macos
+
+      - name: Ad-hoc sign and create DMG
+        run: |
+          VERSION="${{ needs.meta.outputs.version }}"
+          APP_PATH="app/build/macos/Build/Products/Release/LocalSend.app"
+          codesign --deep --force --sign - "$APP_PATH"
+          mkdir -p dmg-staging
+          cp -R "$APP_PATH" dmg-staging/
+          ln -s /Applications dmg-staging/Applications
+          hdiutil create -volname "LocalSend" -srcfolder dmg-staging -ov -format UDZO "LocalSend-${VERSION}-macos.dmg"
+
+      - name: Upload macOS artifact
+        uses: actions/upload-artifact@v6
+        with:
+          name: macos-dmg-result
+          path: LocalSend-${{ needs.meta.outputs.version }}-macos.dmg
+          if-no-files-found: error
+
+  build_linux_tar_x64:
+    uses: ./.github/workflows/build_linux_tar_x64.yml
+
+  build_linux_deb_x64:
+    uses: ./.github/workflows/build_linux_deb_x64.yml
+
+  build_linux_appimage_x64:
+    uses: ./.github/workflows/build_linux_appimage_x64.yml
+
+  build_android_apk:
+    needs: meta
+    runs-on: ubuntu-22.04
+
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: Remove proprietary dependencies (FOSS)
+        run: sh support/scripts/remove_proprietary_dependencies.sh
+
+      - name: Copy workspace to /tmp/build
+        run: |
+          mkdir -p /tmp/build
+          cp -r . /tmp/build
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v5
+        with:
+          distribution: "temurin"
+          java-version: "21"
+
+      - name: Configure Android signing keystore
+        working-directory: /tmp/build
+        run: |
+          mkdir -p secrets
+          keytool -genkeypair -v \
+            -keystore secrets/android-keystore.jks \
+            -keyalg RSA -keysize 2048 -validity 10000 \
+            -alias localsend-fork \
+            -storepass localsend-fork \
+            -keypass localsend-fork \
+            -dname "CN=LocalSend Tailscale Fork, O=LocalSend"
+          cat <<'EOF' > app/android/key.properties
+          storePassword=localsend-fork
+          keyPassword=localsend-fork
+          keyAlias=localsend-fork
+          storeFile=/tmp/build/secrets/android-keystore.jks
+          EOF
+
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          channel: "stable"
+
+      - name: Install Rust
+        uses: actions-rs/toolchain@v1
+        with:
+          toolchain: stable
+
+      - name: Ensure Rust toolchain
+        working-directory: /tmp/build/packages/localsend_isolates
+        run: rustup show
+
+      - name: Dependencies
+        working-directory: /tmp/build/app
+        run: flutter pub get
+
+      - name: Build Android APKs
+        working-directory: /tmp/build/app
+        run: flutter build apk --split-per-abi
+
+      - name: Rename APKs
+        run: |
+          VERSION="${{ needs.meta.outputs.version }}"
+          mkdir -p android-out
+          cp /tmp/build/app/build/app/outputs/flutter-apk/app-arm64-v8a-release.apk "android-out/LocalSend-${VERSION}-android-arm64v8.apk"
+          cp /tmp/build/app/build/app/outputs/flutter-apk/app-armeabi-v7a-release.apk "android-out/LocalSend-${VERSION}-android-arm32v7.apk"
+          cp /tmp/build/app/build/app/outputs/flutter-apk/app-x86_64-release.apk "android-out/LocalSend-${VERSION}-android-x64.apk"
+
+      - name: Upload Android APKs
+        uses: actions/upload-artifact@v6
+        with:
+          name: android-apk-result
+          path: android-out/*.apk
+          if-no-files-found: error
+
+  release:
+    needs:
+      - meta
+      - build_windows
+      - build_macos
+      - build_linux_tar_x64
+      - build_linux_deb_x64
+      - build_linux_appimage_x64
+      - build_android_apk
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: Download all artifacts
+        uses: actions/download-artifact@v7
+        with:
+          path: artifacts
+
+      - name: Collect release assets
+        run: |
+          VERSION="${{ needs.meta.outputs.version }}"
+          mkdir -p release-assets
+          cp artifacts/windows-x86-64-result/* release-assets/
+          cp artifacts/macos-dmg-result/* release-assets/
+          cp artifacts/android-apk-result/* release-assets/
+          cp artifacts/tar-gz-x86-64-result/*.tar.gz "release-assets/LocalSend-${VERSION}-linux-x86-64.tar.gz"
+          cp artifacts/deb-x86-64-result/*.deb "release-assets/LocalSend-${VERSION}-linux-x86-64.deb"
+          cp artifacts/appimage-x86-64-result/*.AppImage "release-assets/LocalSend-${VERSION}-linux-x86-64.AppImage"
+          ls -lh release-assets/
+
+      - name: Create or update GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ needs.meta.outputs.tag }}
+          VERSION: ${{ needs.meta.outputs.version }}
+        run: |
+          cat <<'EOF' > release-notes.md
+          ## LocalSend + Tailscale Discovery
+
+          Based on upstream LocalSend `v1.19.2`.
+
+          ### Highlights
+          - **LAN-first, Tailscale fallback discovery**: Strict `LAN > Tailscale` priority deduplicated by device `fingerprint`. Devices discovered over Tailscale are immediately upgraded to their LAN IP whenever reachable locally.
+          - **Desktop (Windows / macOS / Linux)**: Zero-config discovery via local `tailscale status --json` CLI, with optional OAuth Web API fallback.
+          - **Mobile (Android)**: Tailscale OAuth Client Credentials (`devices:core:read`) with in-memory token caching and automatic early refresh.
+          - **Settings UI**: Restrained Tailscale Discovery section under **Settings -> Network** with connection test and a subtle `Tailscale` badge for peers currently connected over Tailscale IP.
+
+          > Note: Windows, macOS, and Android builds in this fork release are unsigned / self-signed.
+          EOF
+
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" release-assets/* --clobber
+          else
+            gh release create "$TAG" release-assets/* \
+              --target "${{ github.sha }}" \
+              --title "$TAG" \
+              --notes-file release-notes.md
+          fi

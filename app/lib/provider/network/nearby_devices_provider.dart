@@ -5,6 +5,7 @@ import 'package:localsend_app/model/persistence/favorite_device.dart';
 import 'package:localsend_app/model/state/nearby_devices_state.dart';
 import 'package:localsend_app/provider/favorites_provider.dart';
 import 'package:localsend_app/provider/logging/discovery_logs_provider.dart';
+import 'package:localsend_app/tailscale/tailscale_discovery_service.dart';
 import 'package:localsend_isolates/isolate.dart';
 import 'package:localsend_isolates/model/device.dart';
 import 'package:localsend_isolates/model/discovery_event.dart';
@@ -87,8 +88,12 @@ class ClearFoundDevicesAction extends ReduxAction<NearbyDevicesService, NearbyDe
 /// address the device was confirmed on.
 class RegisterDeviceAction extends AsyncReduxAction<NearbyDevicesService, NearbyDevicesState> {
   final Device device;
+  final DeviceDiscoverySource source;
 
-  RegisterDeviceAction(this.device);
+  RegisterDeviceAction(
+    this.device, {
+    this.source = DeviceDiscoverySource.lan,
+  });
 
   @override
   bool get trackOrigin => false;
@@ -96,6 +101,16 @@ class RegisterDeviceAction extends AsyncReduxAction<NearbyDevicesService, Nearby
   @override
   Future<NearbyDevicesState> reduce() async {
     assert(device.ip?.isNotEmpty ?? false, 'IP must not be empty');
+
+    final updatedDevices = mergeDiscoveredDevice(
+      currentDevices: state.devices,
+      incoming: device,
+      source: source,
+    );
+    if (identical(updatedDevices, state.devices)) {
+      await Future.microtask(() {});
+      return state;
+    }
 
     final favoriteDevice = notifier._favoriteService.state.firstWhereOrNull((e) => e.fingerprint == device.fingerprint);
     if (favoriteDevice != null && !favoriteDevice.customAlias) {
@@ -105,7 +120,7 @@ class RegisterDeviceAction extends AsyncReduxAction<NearbyDevicesService, Nearby
       await Future.microtask(() {});
     }
     return state.copyWith(
-      devices: {...state.devices}..update(device.fingerprint, (_) => device, ifAbsent: () => device),
+      devices: updatedDevices,
     );
   }
 }

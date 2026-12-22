@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:localsend_app/tailscale/tailscale_api_client.dart';
 import 'package:localsend_app/util/device_type_ext.dart';
 import 'package:localsend_app/widget/custom_progress_bar.dart';
 import 'package:localsend_app/widget/device_bage.dart';
@@ -72,6 +73,12 @@ class DeviceListTile extends StatelessWidget {
                 backgroundColor: badgeColor,
                 foregroundColor: Theme.of(context).colorScheme.onSecondaryContainer,
                 label: 'WebRTC',
+              ),
+            if (isTailscaleIpv4(device.ip))
+              DeviceBadge(
+                backgroundColor: badgeColor,
+                foregroundColor: Theme.of(context).colorScheme.onSecondaryContainer,
+                label: 'Tailscale',
               ),
             if (device.deviceModel != null)
               DeviceBadge(

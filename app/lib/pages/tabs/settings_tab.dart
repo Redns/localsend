@@ -12,6 +12,7 @@ import 'package:localsend_app/provider/network/server/server_provider.dart';
 import 'package:localsend_app/provider/settings_provider.dart';
 import 'package:localsend_app/provider/tv_provider.dart';
 import 'package:localsend_app/provider/version_provider.dart';
+import 'package:localsend_app/tailscale/tailscale_settings_section.dart';
 import 'package:localsend_app/util/alias_generator.dart';
 import 'package:localsend_app/util/device_type_ext.dart';
 import 'package:localsend_app/util/i18n.dart';
@@ -535,6 +536,7 @@ class SettingsTab extends StatelessWidget {
                     ),
                   ),
                 ),
+                const TailscaleSettingsSection(),
               ],
             ),
             _SettingsSection(
