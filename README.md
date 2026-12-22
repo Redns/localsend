@@ -23,6 +23,7 @@ LocalSend is a free, open-source app that allows you to securely share files and
 - [Sponsors](#sponsors)
 - [Screenshots](#screenshots)
 - [Download](#download)
+- [Tailscale Discovery](#tailscale-discovery)
 - [How It Works](#how-it-works)
 - [Dependency Hierarchy](#dependency-hierarchy)
 - [Getting Started](#getting-started)
@@ -127,6 +128,23 @@ The app will use this file to store settings instead of the default location.
 To start the app hidden (only in tray), use the `--hidden` flag (example: `localsend_app.exe --hidden`).
 
 On v1.14.0 and earlier, the app starts hidden if `autostart` flag is set, and the hidden setting is enabled.
+
+## Tailscale Discovery
+
+This fork adds cross-network device discovery over Tailscale with strict **LAN-first** priority (if a device is reachable on both LAN and Tailscale, its LAN IP is always preferred and automatically upgraded whenever discovered locally).
+
+* **Desktop (Windows / macOS / Linux)**: Works out of the box via the local `tailscale status --json` CLI—just enable **Settings → Network → Tailscale Discovery**. OAuth credentials are only needed as an optional fallback (e.g. inside sandboxed builds where the local CLI cannot be executed).
+* **Mobile (Android / iOS)**: Uses Tailscale OAuth Client Credentials to query online tailnet devices via the Tailscale Web API.
+
+### Creating a Tailscale OAuth Credential (Least Privilege)
+
+1. Open the [Tailscale Admin Console](https://login.tailscale.com/admin/settings/trust-credentials) and navigate to **Settings → Trust credentials**.
+2. Click **Credential** and choose **OAuth** (OAuth client).
+3. In **Step 2: Scopes**, select **Custom scopes**, expand **Devices**, and check **only**:
+   * **Devices → Core → Read** (`devices:core:read`)
+   * Leave all `Write` checkboxes, all **General** scopes, and all **Keys** scopes unchecked.
+4. Create the credential and immediately copy the **Client ID** and **Client Secret** (the secret is shown only once).
+5. In LocalSend, go to **Settings → Network → Tailscale Discovery**, enable the toggle, enter your **OAuth Client ID** and **OAuth Client Secret** (leave **Tailnet** empty to use the default `-`), and tap **Test** to verify.
 
 ## How It Works
 

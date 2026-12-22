@@ -24,6 +24,7 @@ LocalSend 是一个自由、开源的应用程序，允许你在本地网络上�
 - [关于](#关于)
 - [截图](#截图)
 - [下载](#下载)
+- [Tailscale 设备发现](#tailscale-设备发现)
 - [工作原理](#工作原理)
 - [依赖层级](#依赖层级)
 - [开始使用](#开始使用)
@@ -120,6 +121,23 @@ LocalSend 是一个跨平台应用程序，使用 REST API 和 HTTPS 加密实�
 使用 `--hidden` 命令行参数隐藏式启动（只在系统托盘里显示）此应用（例如： `localsend_app.exe --hidden`）。
 
 在 v1.14.0 或更早的版本中，如果设置了 `autostart` 标志，并且启用了隐藏设置，则应用程序将会隐藏式启动。
+
+## Tailscale 设备发现
+
+本 Fork 新增基于 Tailscale 的跨网在线设备发现，并严格遵循 **局域网优先（LAN > Tailscale）** 策略：同一设备在局域网与 Tailscale 同时可达时，始终优先使用局域网 IP；先通过 Tailscale 发现的设备在局域网可达后会自动升级为局域网 IP。
+
+* **桌面端（Windows / macOS / Linux）**：开箱即用，直接通过本机 `tailscale status --json` 命令行获取在线设备，只需开启 **设置 → 网络 → Tailscale 发现** 即可，无需配置 OAuth 凭据（仅在沙盒等无法调用本机 CLI 的环境下可展开填写「Web API 备用凭据」）。
+* **移动端（Android / iOS）**：通过 Tailscale OAuth Client Credentials 调用 Web API 拉取在线设备，再使用 LocalSend 原生协议探测。
+
+### Tailscale OAuth 凭据申请流程（最小权限）
+
+1. 打开 [Tailscale 管理后台](https://login.tailscale.com/admin/settings/trust-credentials)，进入 **Settings → Trust credentials**。
+2. 点击新建凭据（**Credential**），类型选择 **OAuth**。
+3. 在 **Scopes** 步骤选择 **Custom scopes**，展开下方的 **Devices** 分组，**仅勾选以下一项只读权限**：
+   * **Devices → Core → Read**（对应 scope：`devices:core:read`）
+   * **不要勾选**任何 `Write` 权限，也不要勾选 **General** 与 **Keys** 分组下的任何权限。
+4. 创建完成后立即保存生成的 **Client ID** 和 **Client Secret**（Secret 仅显示一次）。
+5. 打开 LocalSend，进入 **设置 → 网络 → Tailscale 发现**，开启开关并填入 **OAuth Client ID** 与 **OAuth Client Secret**（**Tailnet** 留空即默认 `-`），点击 **测试连接** 确认检测到在线设备即可。
 
 ## 工作原理
 
