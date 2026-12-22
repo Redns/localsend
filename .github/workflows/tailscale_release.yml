@@ -129,6 +129,14 @@ jobs:
         working-directory: app
         run: flutter pub get
 
+      - name: Configure ad-hoc signing for macOS CI build
+        run: |
+          sed -i '' \
+            -e 's/DEVELOPMENT_TEAM = .*;/DEVELOPMENT_TEAM = "";/g' \
+            -e 's/CODE_SIGN_STYLE = Automatic;/CODE_SIGN_STYLE = Manual;/g' \
+            -e 's/"Apple Development"/"-"/g' \
+            app/macos/Runner.xcodeproj/project.pbxproj
+
       - name: Compile for macOS
         working-directory: app
         run: flutter build macos
