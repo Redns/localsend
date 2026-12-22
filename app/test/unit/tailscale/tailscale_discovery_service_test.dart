@@ -132,7 +132,7 @@ void main() {
     const credentials = TailscaleCredentials(
       tailnet: '-',
       clientId: 'client-id',
-      clientSecret: 'tskey-client-secret',
+      clientSecret: 'mock-oauth-secret',
     );
 
     test('bounds probe concurrency, excludes own fingerprint, and skips unreachable peers', () async {
@@ -272,7 +272,7 @@ void main() {
     const configuredCredentials = TailscaleCredentials(
       tailnet: '-',
       clientId: 'client-id',
-      clientSecret: 'tskey-client-secret',
+      clientSecret: 'mock-oauth-secret',
     );
 
     test('desktop uses local CLI without OAuth credentials and never calls Web API', () async {

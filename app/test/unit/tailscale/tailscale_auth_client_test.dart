@@ -47,7 +47,7 @@ void main() {
   const credentials = TailscaleCredentials(
     tailnet: '',
     clientId: 'k12345CNTRL',
-    clientSecret: 'tskey-client-super-secret-value',
+    clientSecret: 'mock-oauth-secret-value',
   );
 
   group('TailscaleAuthClient', () {
@@ -81,7 +81,7 @@ void main() {
       expect(capturedUri, TailscaleAuthClient.defaultTokenEndpoint);
       expect(capturedFields, {
         'client_id': 'k12345CNTRL',
-        'client_secret': 'tskey-client-super-secret-value',
+        'client_secret': 'mock-oauth-secret-value',
         'grant_type': 'client_credentials',
       });
 
@@ -156,7 +156,7 @@ void main() {
           const TailscaleCredentials(
             tailnet: '',
             clientId: 'k12345CNTRL',
-            clientSecret: 'tskey-client-different-secret',
+            clientSecret: 'mock-oauth-different-secret',
           ),
         ),
         'token-2',
@@ -215,7 +215,7 @@ void main() {
 
   group('TailscaleSecretCodec & TailscaleSettingsState', () {
     test('encodes and decodes client_secret without storing plaintext', () {
-      const secret = 'tskey-client-secret-123456';
+      const secret = 'mock-oauth-codec-secret-123456';
       final keyMaterial = utf8.encode('test-device-key-material-32bytes');
 
       final encoded = TailscaleSecretCodec.encode(
@@ -238,11 +238,11 @@ void main() {
         enabled: true,
         tailnet: 'example.ts.net',
         clientId: 'k12345CNTRL',
-        clientSecret: 'tskey-client-do-not-log',
+        clientSecret: 'mock-oauth-do-not-log',
         loaded: true,
       );
 
-      expect(state.toString(), isNot(contains('tskey-client-do-not-log')));
+      expect(state.toString(), isNot(contains('mock-oauth-do-not-log')));
       expect(state.toString(), contains('<redacted>'));
     });
   });
