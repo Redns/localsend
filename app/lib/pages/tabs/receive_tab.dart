@@ -12,6 +12,7 @@ import 'package:localsend_app/provider/local_ip_provider.dart';
 import 'package:localsend_app/provider/network/server/server_provider.dart';
 import 'package:localsend_app/provider/settings_provider.dart';
 import 'package:localsend_app/provider/whats_new_provider.dart';
+import 'package:localsend_app/update/update_banner.dart';
 import 'package:localsend_app/util/ip_helper.dart';
 import 'package:localsend_app/widget/animations/initial_fade_transition.dart';
 import 'package:localsend_app/widget/column_list_view.dart';
@@ -218,6 +219,14 @@ class _CornerButtons extends StatelessWidget {
           mainAxisAlignment: MainAxisAlignment.end,
           children: [
             // The info box would cover the banner, so it is hidden together with the history button.
+            if (!showAdvanced)
+              Flexible(
+                child: AnimatedOpacity(
+                  opacity: showHistoryButton ? 1 : 0,
+                  duration: const Duration(milliseconds: 200),
+                  child: const UpdateBanner(),
+                ),
+              ),
             if (!showAdvanced)
               Flexible(
                 child: AnimatedOpacity(

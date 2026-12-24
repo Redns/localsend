@@ -24,6 +24,7 @@ LocalSend is a free, open-source app that allows you to securely share files and
 - [Screenshots](#screenshots)
 - [Download](#download)
 - [Tailscale Discovery](#tailscale-discovery)
+- [Auto-Update](#auto-update)
 - [How It Works](#how-it-works)
 - [Dependency Hierarchy](#dependency-hierarchy)
 - [Getting Started](#getting-started)
@@ -145,6 +146,40 @@ This fork adds cross-network device discovery over Tailscale with strict **LAN-f
    * Leave all `Write` checkboxes, all **General** scopes, and all **Keys** scopes unchecked.
 4. Create the credential and immediately copy the **Client ID** and **Client Secret** (the secret is shown only once).
 5. In LocalSend, go to **Settings → Network → Tailscale Discovery**, enable the toggle, enter your **OAuth Client ID** and **OAuth Client Secret** (leave **Tailnet** empty to use the default `-`), and tap **Test** to verify.
+
+## Auto-Update
+
+This fork includes a built-in updater under **Settings → Updates** using the Tailscale-suffixed version (e.g. `1.19.2-tailscale.2`):
+
+* **Manual & Automatic Check**: Tap **Check** anytime, or enable **Auto-check for Updates** (and optionally **Auto-download Installer**) to check on startup and download the platform-matched installer automatically.
+* **Custom Update Sources**:
+  1. **GitHub**: Checks official GitHub Releases (`Redns/localsend` by default, or any `owner/repo`).
+  2. **GitHub Mirror**: Accelerates both `latest.json` metadata and installer downloads through any prefix proxy (e.g. `https://ghfast.top/`) or `{url}` template (e.g. `https://proxy.example.com/?url={encoded_url}`).
+  3. **Custom / Cloudflare R2 / Worker**: Point to a self-hosted `latest.json` manifest URL or directory root (e.g. `https://updates.example.com/localsend/` or `https://updates.example.com/latest.json`).
+
+### Self-Hosted Manifest Format (`latest.json`)
+
+Each fork release uploads a `latest.json` manifest alongside its installers (with SHA-256 checksums). You can sync the release folder directly to a Cloudflare R2 bucket or serve it from a Cloudflare Worker:
+
+```json
+{
+  "version": "1.19.2-tailscale.3",
+  "tag_name": "v1.19.2-tailscale.3",
+  "published_at": "2026-12-24T10:00:00Z",
+  "html_url": "https://github.com/Redns/localsend/releases/tag/v1.19.2-tailscale.3",
+  "notes": "Release notes...",
+  "assets": [
+    {
+      "name": "LocalSend-1.19.2-windows-x86-64.exe",
+      "url": "LocalSend-1.19.2-windows-x86-64.exe",
+      "size": 28400000,
+      "sha256": "..."
+    }
+  ]
+}
+```
+
+Relative asset `url` values are resolved against the manifest URL; absolute URLs (e.g. an R2 custom domain) are used directly.
 
 ## How It Works
 

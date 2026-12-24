@@ -7,9 +7,9 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: "Release tag (e.g. v1.19.2-tailscale.2)"
+        description: "Release tag (e.g. v1.19.2-tailscale.3)"
         required: true
-        default: "v1.19.2-tailscale.2"
+        default: "v1.19.2-tailscale.3"
       publish_run_id:
         description: "Optional: publish existing artifacts from a previous workflow run ID without rebuilding"
         required: false
@@ -33,6 +33,7 @@ jobs:
     outputs:
       version: ${{ steps.info.outputs.version }}
       tag: ${{ steps.info.outputs.tag }}
+      app_version: ${{ steps.info.outputs.app_version }}
 
     steps:
       - uses: actions/checkout@v6
@@ -46,8 +47,10 @@ jobs:
           else
             TAG="${GITHUB_REF_NAME}"
           fi
+          APP_VERSION="${TAG#v}"
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
           echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          echo "app_version=$APP_VERSION" >> "$GITHUB_OUTPUT"
 
   build_windows:
     needs: meta
@@ -85,7 +88,7 @@ jobs:
 
       - name: Compile for Windows
         working-directory: app
-        run: flutter build windows
+        run: flutter build windows --dart-define=LOCALSEND_APP_VERSION=${{ needs.meta.outputs.app_version }}
 
       - name: Prepare Inno Setup payload and compile installer (unsigned)
         run: |
@@ -151,7 +154,7 @@ jobs:
 
       - name: Compile for macOS
         working-directory: app
-        run: flutter build macos
+        run: flutter build macos --dart-define=LOCALSEND_APP_VERSION=${{ needs.meta.outputs.app_version }}
 
       - name: Ad-hoc sign and create DMG
         run: |
@@ -171,16 +174,25 @@ jobs:
           if-no-files-found: error
 
   build_linux_tar_x64:
+    needs: meta
     if: ${{ inputs.publish_run_id == '' && !inputs.macos_only }}
     uses: ./.github/workflows/build_linux_tar_x64.yml
+    with:
+      app_version: ${{ needs.meta.outputs.app_version }}
 
   build_linux_deb_x64:
+    needs: meta
     if: ${{ inputs.publish_run_id == '' && !inputs.macos_only }}
     uses: ./.github/workflows/build_linux_deb_x64.yml
+    with:
+      app_version: ${{ needs.meta.outputs.app_version }}
 
   build_linux_appimage_x64:
+    needs: meta
     if: ${{ inputs.publish_run_id == '' && !inputs.macos_only }}
     uses: ./.github/workflows/build_linux_appimage_x64.yml
+    with:
+      app_version: ${{ needs.meta.outputs.app_version }}
 
   build_android_apk:
     needs: meta
@@ -242,7 +254,7 @@ jobs:
 
       - name: Build Android APKs
         working-directory: /tmp/build/app
-        run: flutter build apk --split-per-abi
+        run: flutter build apk --split-per-abi --dart-define=LOCALSEND_APP_VERSION=${{ needs.meta.outputs.app_version }}
 
       - name: Rename APKs
         run: |
@@ -308,6 +320,8 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TAG: ${{ needs.meta.outputs.tag }}
           VERSION: ${{ needs.meta.outputs.version }}
+          APP_VERSION: ${{ needs.meta.outputs.app_version }}
+          REPO: ${{ github.repository }}
         run: |
           cat <<'EOF' > release-notes.md
           ## LocalSend + Tailscale Discovery
@@ -319,10 +333,71 @@ jobs:
           - **Desktop (Windows / macOS / Linux)**: Zero-config discovery via local `tailscale status --json` CLI, with optional OAuth Web API fallback.
           - **Mobile (Android)**: Tailscale OAuth Client Credentials (`devices:core:read`) with in-memory token caching and automatic early refresh.
           - **Startup & Cold-Path Reliability**: Automatically pre-scans Tailscale peers on startup and when opening the Send tab (even if LAN devices are already present), retries cold WireGuard/DERP probes once, and triggers an immediate scan when enabling or testing Tailscale in settings.
+          - **Auto-Update**: Built-in updater supporting GitHub, GitHub Mirrors, and custom Cloudflare R2 / Worker distribution (`latest.json`), manual check, optional auto-check & background installer download, and Tailscale-suffixed version tracking.
           - **Settings UI**: Restrained Tailscale Discovery section under **Settings -> Network** with connection test and a subtle `Tailscale` badge for peers currently connected over Tailscale IP.
 
           > Note: Windows, macOS, and Android builds in this fork release are unsigned / self-signed.
           EOF
+
+          EXISTING_MANIFEST=""
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            if gh release download "$TAG" --pattern "latest.json" --output existing-latest.json >/dev/null 2>&1; then
+              EXISTING_MANIFEST="existing-latest.json"
+            fi
+          fi
+
+          EXISTING_MANIFEST="$EXISTING_MANIFEST" python3 - <<'PY'
+          import datetime
+          import hashlib
+          import json
+          import os
+          from pathlib import Path
+
+          tag = os.environ["TAG"]
+          app_version = os.environ["APP_VERSION"]
+          repo = os.environ["REPO"]
+          notes = Path("release-notes.md").read_text(encoding="utf-8").strip()
+          assets_dir = Path("release-assets")
+
+          merged = {}
+          existing_path = os.environ.get("EXISTING_MANIFEST", "")
+          if existing_path and Path(existing_path).is_file():
+              try:
+                  old = json.loads(Path(existing_path).read_text(encoding="utf-8"))
+                  for item in old.get("assets", []):
+                      name = item.get("name")
+                      if name and name != "latest.json":
+                          merged[name] = item
+              except Exception:
+                  pass
+
+          for file_path in sorted(assets_dir.iterdir()):
+              if not file_path.is_file() or file_path.name == "latest.json":
+                  continue
+              h = hashlib.sha256()
+              with file_path.open("rb") as f:
+                  for chunk in iter(lambda: f.read(1024 * 1024), b""):
+                      h.update(chunk)
+              merged[file_path.name] = {
+                  "name": file_path.name,
+                  "url": file_path.name,
+                  "size": file_path.stat().st_size,
+                  "sha256": h.hexdigest(),
+              }
+
+          manifest = {
+              "version": app_version,
+              "tag_name": tag,
+              "published_at": datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+              "html_url": f"https://github.com/{repo}/releases/tag/{tag}",
+              "notes": notes,
+              "assets": [merged[name] for name in sorted(merged.keys())],
+          }
+          (assets_dir / "latest.json").write_text(
+              json.dumps(manifest, ensure_ascii=False, indent=2) + "\n",
+              encoding="utf-8",
+          )
+          PY
 
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release upload "$TAG" release-assets/* --clobber

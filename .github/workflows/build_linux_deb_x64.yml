@@ -3,6 +3,12 @@ name: Build linux x64 deb
 on:
   workflow_dispatch:
   workflow_call:
+    inputs:
+      app_version:
+        description: "Optional LOCALSEND_APP_VERSION dart-define"
+        required: false
+        type: string
+        default: ""
 
 env:
   FLUTTER_VERSION: "3.41.9"
@@ -70,7 +76,12 @@ jobs:
 
       - name: Build deb package
         working-directory: app
-        run: flutter_distributor package --platform linux --targets deb
+        run: |
+          if [ -n "${{ inputs.app_version }}" ]; then
+            flutter_distributor package --platform linux --targets deb --build-dart-define LOCALSEND_APP_VERSION="${{ inputs.app_version }}"
+          else
+            flutter_distributor package --platform linux --targets deb
+          fi
 
       - name: Find deb file
         id: find_deb

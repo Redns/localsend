@@ -1,0 +1,484 @@
+import 'dart:async';
+
+import 'package:flutter/material.dart';
+import 'package:localsend_app/config/theme.dart';
+import 'package:localsend_app/provider/settings_provider.dart';
+import 'package:localsend_app/provider/tv_provider.dart';
+import 'package:localsend_app/provider/version_provider.dart';
+import 'package:localsend_app/update/update_dialog.dart';
+import 'package:localsend_app/update/update_models.dart';
+import 'package:localsend_app/update/update_service.dart';
+import 'package:localsend_app/update/update_settings_provider.dart';
+import 'package:localsend_app/update/update_strings.dart';
+import 'package:localsend_app/util/native/platform_check.dart';
+import 'package:localsend_app/widget/custom_dropdown_button.dart';
+import 'package:localsend_app/widget/tv_focus_ring.dart';
+import 'package:refena_flutter/refena_flutter.dart';
+
+/// Native-styled application update card embedded inside [SettingsTab].
+class UpdateSettingsSection extends StatefulWidget {
+  const UpdateSettingsSection({super.key});
+
+  @override
+  State<UpdateSettingsSection> createState() => _UpdateSettingsSectionState();
+}
+
+class _UpdateSettingsSectionState extends State<UpdateSettingsSection> with Refena {
+  final _githubRepoController = TextEditingController();
+  final _githubMirrorController = TextEditingController();
+  final _customUrlController = TextEditingController();
+
+  bool _controllersInitialized = false;
+
+  @override
+  void dispose() {
+    _githubRepoController.dispose();
+    _githubMirrorController.dispose();
+    _customUrlController.dispose();
+    super.dispose();
+  }
+
+  void _syncControllersIfNeeded(UpdateSettingsState settings) {
+    if (!settings.loaded || _controllersInitialized) {
+      return;
+    }
+    _controllersInitialized = true;
+    _githubRepoController.text = settings.githubRepo;
+    _githubMirrorController.text = settings.githubMirrorUrl;
+    _customUrlController.text = settings.customManifestUrl;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    // Watch locale so labels react immediately when language changes in settings.
+    ref.watch(settingsProvider.select((s) => s.locale));
+    final settings = ref.watch(updateSettingsProvider);
+    final runtime = ref.watch(updateProvider);
+    final versionAsync = ref.watch(versionProvider);
+    _syncControllersIfNeeded(settings);
+
+    final strings = UpdateStrings.current();
+    final theme = Theme.of(context);
+    final borderRadius = theme.inputDecorationTheme.borderRadius;
+    final currentDisplayVersion = versionAsync.maybeWhen(
+      data: (v) => v.displayVersion,
+      orElse: () => runtime.currentVersion,
+    );
+
+    final isChecking = runtime.status == UpdateStatus.checking;
+    final isDownloading = runtime.status == UpdateStatus.downloading;
+
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 15),
+      child: Card(
+        child: Padding(
+          padding: const EdgeInsets.only(left: 15, right: 15, top: 15),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(strings.sectionTitle, style: theme.textTheme.titleMedium),
+              const SizedBox(height: 10),
+              _UpdateEntry(
+                label: strings.checkForUpdates,
+                description: currentDisplayVersion.isNotEmpty ? '${strings.currentVersion}: $currentDisplayVersion' : null,
+                child: TextButton(
+                  style: TextButton.styleFrom(
+                    backgroundColor: theme.inputDecorationTheme.fillColor,
+                    shape: RoundedRectangleBorder(borderRadius: borderRadius),
+                    foregroundColor: theme.colorScheme.onSurface,
+                  ),
+                  onPressed: (isChecking || isDownloading)
+                      ? null
+                      : () async {
+                          await ref.notifier(updateProvider).checkForUpdates(manual: true);
+                        },
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 5),
+                    child: isChecking
+                        ? const SizedBox(
+                            width: 18,
+                            height: 18,
+                            child: CircularProgressIndicator(strokeWidth: 2),
+                          )
+                        : Text(
+                            strings.checkButton,
+                            style: theme.textTheme.titleMedium,
+                            textAlign: TextAlign.center,
+                          ),
+                  ),
+                ),
+              ),
+              if (runtime.status != UpdateStatus.idle && runtime.status != UpdateStatus.checking)
+                _UpdateStatusBox(
+                  runtime: runtime,
+                  strings: strings,
+                ),
+              _UpdateBooleanEntry(
+                label: strings.autoCheck,
+                description: strings.autoCheckDescription,
+                value: settings.autoCheck,
+                onChanged: (enabled) async {
+                  await ref.notifier(updateSettingsProvider).setAutoCheck(enabled);
+                },
+              ),
+              AnimatedCrossFade(
+                crossFadeState: settings.autoCheck ? CrossFadeState.showSecond : CrossFadeState.showFirst,
+                duration: const Duration(milliseconds: 200),
+                alignment: Alignment.topLeft,
+                firstChild: const SizedBox.shrink(),
+                secondChild: _UpdateBooleanEntry(
+                  label: strings.autoDownload,
+                  description: strings.autoDownloadDescription,
+                  value: settings.autoDownload,
+                  onChanged: (enabled) async {
+                    await ref.notifier(updateSettingsProvider).setAutoDownload(enabled);
+                  },
+                ),
+              ),
+              _UpdateEntry(
+                label: strings.sourceLabel,
+                child: CustomDropdownButton<UpdateSourceType>(
+                  value: settings.sourceType,
+                  items: UpdateSourceType.values.map((sourceType) {
+                    return DropdownMenuItem(
+                      value: sourceType,
+                      alignment: Alignment.center,
+                      child: Text(
+                        strings.sourceName(sourceType),
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    );
+                  }).toList(),
+                  onChanged: (sourceType) async {
+                    await ref.notifier(updateSettingsProvider).setSourceType(sourceType);
+                  },
+                ),
+              ),
+              if (settings.sourceType == UpdateSourceType.github || settings.sourceType == UpdateSourceType.githubMirror)
+                _UpdateWideInputEntry(
+                  label: strings.githubRepoLabel,
+                  controller: _githubRepoController,
+                  hintText: defaultUpdateGithubRepo,
+                  onChanged: (value) async {
+                    await ref.notifier(updateSettingsProvider).setGithubRepo(value);
+                  },
+                ),
+              if (settings.sourceType == UpdateSourceType.githubMirror)
+                _UpdateWideInputEntry(
+                  label: strings.githubMirrorLabel,
+                  description: strings.githubMirrorDescription,
+                  controller: _githubMirrorController,
+                  hintText: 'https://ghfast.top/',
+                  onChanged: (value) async {
+                    await ref.notifier(updateSettingsProvider).setGithubMirrorUrl(value);
+                  },
+                ),
+              if (settings.sourceType == UpdateSourceType.custom)
+                _UpdateWideInputEntry(
+                  label: strings.customUrlLabel,
+                  description: strings.customUrlDescription,
+                  controller: _customUrlController,
+                  hintText: 'https://updates.example.com/latest.json',
+                  onChanged: (value) async {
+                    await ref.notifier(updateSettingsProvider).setCustomManifestUrl(value);
+                  },
+                ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _UpdateStatusBox extends StatelessWidget {
+  final UpdateRuntimeState runtime;
+  final UpdateStrings strings;
+
+  const _UpdateStatusBox({
+    required this.runtime,
+    required this.strings,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final notifier = context.ref.notifier(updateProvider);
+    final release = runtime.latestRelease;
+    final asset = runtime.matchedAsset;
+
+    if (runtime.status == UpdateStatus.upToDate) {
+      return Padding(
+        padding: const EdgeInsets.only(bottom: 15),
+        child: Text(
+          '${strings.upToDate} (${runtime.currentVersion})',
+          style: TextStyle(color: theme.colorScheme.primary),
+        ),
+      );
+    }
+
+    if (runtime.status == UpdateStatus.error) {
+      return Padding(
+        padding: const EdgeInsets.only(bottom: 15),
+        child: Text(
+          strings.checkFailed(runtime.errorMessage ?? ''),
+          style: TextStyle(color: theme.colorScheme.warning),
+        ),
+      );
+    }
+
+    final isDownloading = runtime.status == UpdateStatus.downloading;
+    final isDownloaded = runtime.status == UpdateStatus.downloaded;
+
+    return Container(
+      width: double.infinity,
+      margin: const EdgeInsets.only(bottom: 15),
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: theme.inputDecorationTheme.fillColor,
+        borderRadius: theme.inputDecorationTheme.borderRadius,
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            isDownloaded
+                ? strings.downloadedReady(release?.version ?? '')
+                : isDownloading
+                ? strings.downloading
+                : strings.updateAvailable(release?.version ?? ''),
+            style: theme.textTheme.titleSmall?.copyWith(
+              color: theme.colorScheme.primary,
+              fontWeight: FontWeight.w600,
+            ),
+          ),
+          if (release != null) ...[
+            const SizedBox(height: 4),
+            Text(
+              strings.versionComparison(runtime.currentVersion, release.version),
+              style: theme.textTheme.bodySmall?.copyWith(color: theme.colorScheme.onSurfaceVariant),
+            ),
+          ],
+          if (asset != null) ...[
+            const SizedBox(height: 4),
+            Text(
+              asset.size != null ? '${asset.name} (${formatUpdateBytes(asset.size!)})' : asset.name,
+              style: theme.textTheme.bodySmall?.copyWith(color: theme.colorScheme.onSurfaceVariant),
+            ),
+          ],
+          if (isDownloading) ...[
+            const SizedBox(height: 8),
+            LinearProgressIndicator(value: runtime.progress),
+            const SizedBox(height: 4),
+            Text(
+              runtime.totalBytes != null && runtime.totalBytes! > 0
+                  ? '${((runtime.progress ?? 0) * 100).round()}% (${formatUpdateBytes(runtime.downloadedBytes)} / ${formatUpdateBytes(runtime.totalBytes!)})'
+                  : formatUpdateBytes(runtime.downloadedBytes),
+              style: theme.textTheme.bodySmall?.copyWith(color: theme.colorScheme.onSurfaceVariant),
+            ),
+          ],
+          const SizedBox(height: 8),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              if (isDownloaded)
+                FilledButton.tonalIcon(
+                  onPressed: () async => await notifier.installDownloadedUpdate(context),
+                  icon: const Icon(Icons.install_desktop_rounded, size: 16),
+                  label: Text(strings.installButton),
+                ),
+              if (isDownloaded && checkPlatformIsDesktop())
+                OutlinedButton(
+                  onPressed: () async => await notifier.openDownloadedFolder(),
+                  child: Text(strings.openFolderButton),
+                ),
+              if (!isDownloading && !isDownloaded && asset != null)
+                FilledButton.tonalIcon(
+                  onPressed: () {
+                    unawaited(notifier.downloadUpdate());
+                  },
+                  icon: const Icon(Icons.download_rounded, size: 16),
+                  label: Text(strings.downloadButton),
+                ),
+              if (isDownloading)
+                OutlinedButton(
+                  onPressed: notifier.cancelDownload,
+                  child: Text(strings.cancelButton),
+                ),
+              if (release != null)
+                TextButton(
+                  onPressed: () async => await UpdateDialog.open(context),
+                  child: Text(strings.detailsButton),
+                ),
+              if (asset == null && release != null)
+                OutlinedButton(
+                  onPressed: () async => await notifier.openReleasePage(),
+                  child: Text(strings.openReleasePageButton),
+                ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _UpdateEntry extends StatelessWidget {
+  final String label;
+  final String? description;
+  final Widget child;
+
+  const _UpdateEntry({
+    required this.label,
+    required this.child,
+    this.description,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 15),
+      child: Row(
+        children: [
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(label),
+                if (description != null)
+                  Text(
+                    description!,
+                    style: Theme.of(context).textTheme.bodySmall?.copyWith(color: Theme.of(context).colorScheme.onSurfaceVariant),
+                  ),
+              ],
+            ),
+          ),
+          const SizedBox(width: 10),
+          SizedBox(
+            width: 150,
+            child: child,
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _UpdateWideInputEntry extends StatelessWidget {
+  final String label;
+  final String? description;
+  final TextEditingController controller;
+  final String hintText;
+  final ValueChanged<String> onChanged;
+
+  const _UpdateWideInputEntry({
+    required this.label,
+    required this.controller,
+    required this.hintText,
+    required this.onChanged,
+    this.description,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 15),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(label),
+          if (description != null) ...[
+            const SizedBox(height: 2),
+            Text(
+              description!,
+              style: theme.textTheme.bodySmall?.copyWith(color: theme.colorScheme.onSurfaceVariant),
+            ),
+          ],
+          const SizedBox(height: 8),
+          TextFormField(
+            controller: controller,
+            autocorrect: false,
+            enableSuggestions: false,
+            keyboardType: TextInputType.url,
+            decoration: InputDecoration(
+              hintText: hintText,
+            ),
+            onChanged: onChanged,
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _UpdateBooleanEntry extends StatelessWidget {
+  final String label;
+  final String? description;
+  final bool value;
+  final ValueChanged<bool> onChanged;
+
+  const _UpdateBooleanEntry({
+    required this.label,
+    required this.value,
+    required this.onChanged,
+    this.description,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final borderRadius = theme.inputDecorationTheme.borderRadius;
+    final toggle = Switch(
+      value: value,
+      onChanged: onChanged,
+      activeTrackColor: theme.colorScheme.primary,
+      activeThumbColor: theme.colorScheme.onPrimary,
+      inactiveThumbColor: theme.colorScheme.outline,
+      inactiveTrackColor: theme.colorScheme.surface,
+    );
+
+    if (!context.watch(tvProvider)) {
+      return _UpdateEntry(
+        label: label,
+        description: description,
+        child: Stack(
+          children: [
+            Container(
+              width: double.infinity,
+              height: 50,
+              decoration: BoxDecoration(
+                color: theme.inputDecorationTheme.fillColor,
+                borderRadius: borderRadius,
+              ),
+            ),
+            Positioned.fill(
+              child: Center(child: toggle),
+            ),
+          ],
+        ),
+      );
+    }
+
+    return _UpdateEntry(
+      label: label,
+      description: description,
+      child: InkWell(
+        onTap: () => onChanged(!value),
+        borderRadius: borderRadius,
+        child: TvFocusRing(
+          shape: RoundedRectangleBorder(borderRadius: borderRadius),
+          child: Ink(
+            height: 50,
+            decoration: BoxDecoration(
+              color: theme.inputDecorationTheme.fillColor,
+              borderRadius: borderRadius,
+            ),
+            child: Center(child: ExcludeFocus(child: toggle)),
+          ),
+        ),
+      ),
+    );
+  }
+}

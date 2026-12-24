@@ -3,6 +3,12 @@ name: Build linux x64 AppImage
 on:
   workflow_dispatch:
   workflow_call:
+    inputs:
+      app_version:
+        description: "Optional LOCALSEND_APP_VERSION dart-define"
+        required: false
+        type: string
+        default: ""
 
 env:
   FLUTTER_VERSION: "3.41.9"
@@ -58,7 +64,12 @@ jobs:
 
       - name: Compile linux
         working-directory: app
-        run: flutter build linux
+        run: |
+          if [ -n "${{ inputs.app_version }}" ]; then
+            flutter build linux --dart-define=LOCALSEND_APP_VERSION="${{ inputs.app_version }}"
+          else
+            flutter build linux
+          fi
 
       - name: Copy compiled linux files
         run: |
