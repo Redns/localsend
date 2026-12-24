@@ -7,11 +7,21 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: "Release tag (e.g. v1.19.2-tailscale.1)"
+        description: "Release tag (e.g. v1.19.2-tailscale.2)"
         required: true
-        default: "v1.19.2-tailscale.1"
+        default: "v1.19.2-tailscale.2"
+      publish_run_id:
+        description: "Optional: publish existing artifacts from a previous workflow run ID without rebuilding"
+        required: false
+        default: ""
+      macos_only:
+        description: "Optional: build and upload only the macOS DMG to the release"
+        type: boolean
+        required: false
+        default: false
 
 permissions:
+  actions: read
   contents: write
 
 env:
@@ -41,6 +51,7 @@ jobs:
 
   build_windows:
     needs: meta
+    if: ${{ inputs.publish_run_id == '' && !inputs.macos_only }}
     runs-on: windows-latest
 
     steps:
@@ -111,6 +122,7 @@ jobs:
 
   build_macos:
     needs: meta
+    if: ${{ inputs.publish_run_id == '' }}
     runs-on: macos-latest
 
     steps:
@@ -159,16 +171,20 @@ jobs:
           if-no-files-found: error
 
   build_linux_tar_x64:
+    if: ${{ inputs.publish_run_id == '' && !inputs.macos_only }}
     uses: ./.github/workflows/build_linux_tar_x64.yml
 
   build_linux_deb_x64:
+    if: ${{ inputs.publish_run_id == '' && !inputs.macos_only }}
     uses: ./.github/workflows/build_linux_deb_x64.yml
 
   build_linux_appimage_x64:
+    if: ${{ inputs.publish_run_id == '' && !inputs.macos_only }}
     uses: ./.github/workflows/build_linux_appimage_x64.yml
 
   build_android_apk:
     needs: meta
+    if: ${{ inputs.publish_run_id == '' && !inputs.macos_only }}
     runs-on: ubuntu-22.04
 
     steps:
@@ -252,27 +268,40 @@ jobs:
       - build_linux_deb_x64
       - build_linux_appimage_x64
       - build_android_apk
+    if: ${{ always() && needs.meta.result == 'success' && (inputs.publish_run_id != '' || needs.build_windows.result == 'success' || needs.build_macos.result == 'success' || needs.build_android_apk.result == 'success' || needs.build_linux_tar_x64.result == 'success' || needs.build_linux_deb_x64.result == 'success' || needs.build_linux_appimage_x64.result == 'success') }}
     runs-on: ubuntu-latest
 
     steps:
       - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
 
-      - name: Download all artifacts
+      - name: Download artifacts from current run
+        if: ${{ inputs.publish_run_id == '' }}
         uses: actions/download-artifact@v7
         with:
           path: artifacts
+
+      - name: Download artifacts from specified run
+        if: ${{ inputs.publish_run_id != '' }}
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          mkdir -p artifacts
+          gh run download "${{ inputs.publish_run_id }}" -D artifacts
 
       - name: Collect release assets
         run: |
           VERSION="${{ needs.meta.outputs.version }}"
           mkdir -p release-assets
-          cp artifacts/windows-x86-64-result/* release-assets/
-          cp artifacts/macos-dmg-result/* release-assets/
-          cp artifacts/android-apk-result/* release-assets/
-          cp artifacts/tar-gz-x86-64-result/*.tar.gz "release-assets/LocalSend-${VERSION}-linux-x86-64.tar.gz"
-          cp artifacts/deb-x86-64-result/*.deb "release-assets/LocalSend-${VERSION}-linux-x86-64.deb"
-          cp artifacts/appimage-x86-64-result/*.AppImage "release-assets/LocalSend-${VERSION}-linux-x86-64.AppImage"
+          [ -d artifacts/windows-x86-64-result ] && cp artifacts/windows-x86-64-result/* release-assets/
+          [ -d artifacts/macos-dmg-result ] && cp artifacts/macos-dmg-result/* release-assets/
+          [ -d artifacts/android-apk-result ] && cp artifacts/android-apk-result/* release-assets/
+          [ -d artifacts/tar-gz-x86-64-result ] && cp artifacts/tar-gz-x86-64-result/*.tar.gz "release-assets/LocalSend-${VERSION}-linux-x86-64.tar.gz"
+          [ -d artifacts/deb-x86-64-result ] && cp artifacts/deb-x86-64-result/*.deb "release-assets/LocalSend-${VERSION}-linux-x86-64.deb"
+          [ -d artifacts/appimage-x86-64-result ] && cp artifacts/appimage-x86-64-result/*.AppImage "release-assets/LocalSend-${VERSION}-linux-x86-64.AppImage"
           ls -lh release-assets/
+          test -n "$(ls -A release-assets)"
 
       - name: Create or update GitHub Release
         env:
@@ -289,6 +318,7 @@ jobs:
           - **LAN-first, Tailscale fallback discovery**: Strict `LAN > Tailscale` priority deduplicated by device `fingerprint`. Devices discovered over Tailscale are immediately upgraded to their LAN IP whenever reachable locally.
           - **Desktop (Windows / macOS / Linux)**: Zero-config discovery via local `tailscale status --json` CLI, with optional OAuth Web API fallback.
           - **Mobile (Android)**: Tailscale OAuth Client Credentials (`devices:core:read`) with in-memory token caching and automatic early refresh.
+          - **Startup & Cold-Path Reliability**: Automatically pre-scans Tailscale peers on startup and when opening the Send tab (even if LAN devices are already present), retries cold WireGuard/DERP probes once, and triggers an immediate scan when enabling or testing Tailscale in settings.
           - **Settings UI**: Restrained Tailscale Discovery section under **Settings -> Network** with connection test and a subtle `Tailscale` badge for peers currently connected over Tailscale IP.
 
           > Note: Windows, macOS, and Android builds in this fork release are unsigned / self-signed.
@@ -296,6 +326,10 @@ jobs:
 
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release upload "$TAG" release-assets/* --clobber
+          elif git rev-parse -q --verify "refs/tags/$TAG" >/dev/null; then
+            gh release create "$TAG" release-assets/* \
+              --title "$TAG" \
+              --notes-file release-notes.md
           else
             gh release create "$TAG" release-assets/* \
               --target "${{ github.sha }}" \
