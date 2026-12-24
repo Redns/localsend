@@ -127,9 +127,22 @@ final tailscaleDiscoveryServiceProvider = Provider<TailscaleDiscoveryService>((r
 /// Failures are caught and silently degraded so local LAN discovery is never
 /// interrupted or delayed.
 class StartTailscaleScan extends AsyncGlobalAction {
+  /// When `false` (background startup / tab switch), skips starting a new scan
+  /// if one is already running or completed very recently.
+  /// When `true` (explicit refresh or settings change), starts a fresh scan.
+  final bool force;
+
+  StartTailscaleScan({
+    this.force = true,
+  });
+
   @override
   Future<void> reduce() async {
     final service = ref.read(tailscaleDiscoveryServiceProvider);
+    if (!force && service.shouldSkipBackgroundScan()) {
+      return;
+    }
+
     final generation = service.beginScanGeneration();
 
     try {
@@ -170,6 +183,7 @@ class StartTailscaleScan extends AsyncGlobalAction {
         https: useHttps,
         ownFingerprint: securityContext.certificateHash,
         extraLocalIps: knownLocalIps,
+        shouldContinue: () => service.isCurrentScanGeneration(generation),
         probeDevice: ({required ip, required port, required https, required timeout}) async {
           if (!service.isCurrentScanGeneration(generation)) {
             return null;
@@ -207,10 +221,13 @@ class StartTailscaleScan extends AsyncGlobalAction {
           ref.notifier(discoveryLoggerProvider).addLog('[DISCOVER/TAILSCALE] ${device.alias} (${device.ip}, model: ${device.deviceModel})');
         },
       );
+      service.markScanCompleted(generation);
     } catch (e) {
       final secret = ref.read(tailscaleSettingsProvider).clientSecret;
       final sanitized = sanitizeTailscaleSecret(e.toString(), secret: secret);
       _logger.warning('Tailscale discovery failed (silently degraded): $sanitized');
+    } finally {
+      service.endScanGeneration(generation);
     }
   }
 }
@@ -220,7 +237,9 @@ class StartTailscaleScan extends AsyncGlobalAction {
 /// HTTP/HTTPS probing, and connection testing.
 class TailscaleDiscoveryService {
   static const int defaultMaxConcurrency = 8;
-  static const Duration defaultProbeTimeout = Duration(milliseconds: 1800);
+  static const Duration defaultProbeTimeout = Duration(milliseconds: 2000);
+  static const Duration defaultRetryDelay = Duration(milliseconds: 300);
+  static const Duration defaultBackgroundCooldown = Duration(seconds: 10);
 
   final TailscaleAuthClient _authClient;
   final TailscaleApiClient _apiClient;
@@ -228,9 +247,14 @@ class TailscaleDiscoveryService {
   final bool Function() _isDesktopPlatform;
   final int _maxConcurrency;
   final Duration probeTimeout;
+  final Duration _retryDelay;
+  final Duration _backgroundCooldown;
+  final DateTime Function() _clock;
   final Future<Set<String>> Function() _localIpResolver;
 
   int _scanGeneration = 0;
+  bool _scanning = false;
+  DateTime? _lastSuccessfulScanAt;
 
   TailscaleDiscoveryService({
     required TailscaleAuthClient authClient,
@@ -239,15 +263,36 @@ class TailscaleDiscoveryService {
     bool Function()? isDesktopPlatform,
     int maxConcurrency = defaultMaxConcurrency,
     this.probeTimeout = defaultProbeTimeout,
+    Duration retryDelay = defaultRetryDelay,
+    Duration backgroundCooldown = defaultBackgroundCooldown,
+    DateTime Function()? clock,
     Future<Set<String>> Function()? localIpResolver,
   }) : _authClient = authClient,
        _apiClient = apiClient,
        _cliClient = cliClient,
        _isDesktopPlatform = isDesktopPlatform ?? checkPlatformIsDesktop,
        _maxConcurrency = maxConcurrency < 1 ? 1 : maxConcurrency,
+       _retryDelay = retryDelay,
+       _backgroundCooldown = backgroundCooldown,
+       _clock = clock ?? DateTime.now,
        _localIpResolver = localIpResolver ?? _resolveInterfaceIps;
 
   bool get _canUseCli => _isDesktopPlatform() && _cliClient != null;
+
+  bool get isScanning => _scanning;
+
+  /// Whether a non-forced background scan should be skipped because a scan is
+  /// already in progress or completed recently.
+  bool shouldSkipBackgroundScan() {
+    if (_scanning) {
+      return true;
+    }
+    final last = _lastSuccessfulScanAt;
+    if (last == null) {
+      return false;
+    }
+    return _clock().difference(last) < _backgroundCooldown;
+  }
 
   /// Whether Tailscale discovery can run with the given [credentials] on the
   /// current platform.
@@ -258,7 +303,22 @@ class TailscaleDiscoveryService {
     return _canUseCli || credentials.isComplete;
   }
 
-  int beginScanGeneration() => ++_scanGeneration;
+  int beginScanGeneration() {
+    _scanning = true;
+    return ++_scanGeneration;
+  }
+
+  void markScanCompleted(int generation) {
+    if (generation == _scanGeneration) {
+      _lastSuccessfulScanAt = _clock();
+    }
+  }
+
+  void endScanGeneration(int generation) {
+    if (generation == _scanGeneration) {
+      _scanning = false;
+    }
+  }
 
   bool isCurrentScanGeneration(int generation) => generation == _scanGeneration;
 
@@ -312,6 +372,7 @@ class TailscaleDiscoveryService {
     required TailscaleDeviceProber probeDevice,
     Set<String> extraLocalIps = const {},
     FutureOr<void> Function(Device device)? onDeviceFound,
+    bool Function()? shouldContinue,
     DateTime? now,
   }) async {
     final localIps = await _collectLocalIps(extraLocalIps);
@@ -327,48 +388,70 @@ class TailscaleDiscoveryService {
 
     final found = <Device>[];
     final seenFingerprints = <String>{};
-    var nextIndex = 0;
-    final workerCount = candidates.length < _maxConcurrency ? candidates.length : _maxConcurrency;
 
-    Future<void> runWorker() async {
-      while (true) {
-        final current = nextIndex;
-        if (current >= candidates.length) {
-          return;
+    Future<List<TailscalePeerCandidate>> probePass(List<TailscalePeerCandidate> batch) async {
+      final failed = <TailscalePeerCandidate>[];
+      var nextIndex = 0;
+      final workerCount = batch.length < _maxConcurrency ? batch.length : _maxConcurrency;
+
+      Future<void> runWorker() async {
+        while (true) {
+          final current = nextIndex;
+          if (current >= batch.length) {
+            return;
+          }
+          nextIndex = current + 1;
+
+          final candidate = batch[current];
+          final Device? device;
+          try {
+            device = await probeDevice(
+              ip: candidate.ip,
+              port: port,
+              https: https,
+              timeout: probeTimeout,
+            ).timeout(probeTimeout + const Duration(milliseconds: 250));
+          } catch (_) {
+            failed.add(candidate);
+            continue;
+          }
+
+          if (device == null) {
+            failed.add(candidate);
+            continue;
+          }
+
+          if (device.fingerprint.isEmpty || device.fingerprint == ownFingerprint) {
+            continue;
+          }
+
+          if (!seenFingerprints.add(device.fingerprint)) {
+            continue;
+          }
+
+          found.add(device);
+          await onDeviceFound?.call(device);
         }
-        nextIndex = current + 1;
+      }
 
-        final candidate = candidates[current];
-        final Device? device;
-        try {
-          device = await probeDevice(
-            ip: candidate.ip,
-            port: port,
-            https: https,
-            timeout: probeTimeout,
-          ).timeout(probeTimeout + const Duration(milliseconds: 250));
-        } catch (_) {
-          continue;
-        }
+      await Future.wait(List<Future<void>>.generate(workerCount, (_) => runWorker()));
+      return failed;
+    }
 
-        if (device == null) {
-          continue;
-        }
+    // Pass 1: warm peers respond immediately and stream into Nearby Devices.
+    final retryCandidates = await probePass(candidates);
 
-        if (device.fingerprint.isEmpty || device.fingerprint == ownFingerprint) {
-          continue;
-        }
-
-        if (!seenFingerprints.add(device.fingerprint)) {
-          continue;
-        }
-
-        found.add(device);
-        await onDeviceFound?.call(device);
+    // Pass 2: a single brief retry catches cold WireGuard / DERP tunnels whose
+    // first handshake exceeded the initial probe timeout.
+    if (retryCandidates.isNotEmpty && (shouldContinue?.call() ?? true)) {
+      if (_retryDelay > Duration.zero) {
+        await Future<void>.delayed(_retryDelay);
+      }
+      if (shouldContinue?.call() ?? true) {
+        await probePass(retryCandidates);
       }
     }
 
-    await Future.wait(List<Future<void>>.generate(workerCount, (_) => runWorker()));
     return found;
   }
 

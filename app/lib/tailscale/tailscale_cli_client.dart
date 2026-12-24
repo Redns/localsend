@@ -56,7 +56,7 @@ class TailscaleCliException implements Exception {
 /// Discovers online Tailscale peers on desktop platforms via the local
 /// `tailscale status --json` command without requiring OAuth credentials.
 class TailscaleCliClient {
-  static const Duration defaultTimeout = Duration(seconds: 2);
+  static const Duration defaultTimeout = Duration(seconds: 4);
 
   final TailscaleCliProcessRunner _runProcess;
   final List<String> Function() _candidateExecutables;

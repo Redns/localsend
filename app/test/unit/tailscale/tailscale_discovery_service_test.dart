@@ -261,6 +261,89 @@ void main() {
       expect(result.errorMessage, contains('403'));
       expect(result.errorMessage, isNot(contains(credentials.clientSecret)));
     });
+
+    test('retries cold peers once when initial probe fails without re-probing warm peers', () async {
+      final transport = _MockTailscaleTransport(
+        devicesJson: const [
+          {
+            'id': 'warm-peer',
+            'name': 'warm.ts.net',
+            'hostname': 'warm',
+            'addresses': ['100.64.0.10'],
+            'connectedToControl': true,
+          },
+          {
+            'id': 'cold-peer',
+            'name': 'cold.ts.net',
+            'hostname': 'cold',
+            'addresses': ['100.64.0.11'],
+            'connectedToControl': true,
+          },
+        ],
+      );
+
+      final authClient = TailscaleAuthClient(transport: transport);
+      final apiClient = TailscaleApiClient(authClient: authClient, transport: transport);
+      final service = TailscaleDiscoveryService(
+        authClient: authClient,
+        apiClient: apiClient,
+        retryDelay: Duration.zero,
+        localIpResolver: () async => const {},
+      );
+
+      final probeCounts = <String, int>{};
+      final found = await service.discoverDevices(
+        credentials: credentials,
+        port: 53317,
+        https: true,
+        ownFingerprint: 'FP-SELF',
+        probeDevice: ({required ip, required port, required https, required timeout}) async {
+          final attempt = (probeCounts[ip] ?? 0) + 1;
+          probeCounts[ip] = attempt;
+          if (ip == '100.64.0.10') {
+            return _device(fingerprint: 'FP-WARM', ip: ip, alias: 'Warm Peer');
+          }
+          // Cold peer fails on attempt 1 (e.g. cold WireGuard handshake) and succeeds on attempt 2.
+          if (attempt == 1) {
+            throw TimeoutException('cold tunnel handshake');
+          }
+          return _device(fingerprint: 'FP-COLD', ip: ip, alias: 'Cold Peer');
+        },
+      );
+
+      expect(found.map((d) => d.fingerprint).toSet(), {'FP-WARM', 'FP-COLD'});
+      expect(probeCounts['100.64.0.10'], 1);
+      expect(probeCounts['100.64.0.11'], 2);
+    });
+
+    test('coalesces background scans while running or within cooldown window', () {
+      var now = DateTime.utc(2026, 5, 1, 10, 0, 0);
+      final transport = _MockTailscaleTransport(devicesJson: const []);
+      final authClient = TailscaleAuthClient(transport: transport);
+      final apiClient = TailscaleApiClient(authClient: authClient, transport: transport);
+      final service = TailscaleDiscoveryService(
+        authClient: authClient,
+        apiClient: apiClient,
+        backgroundCooldown: const Duration(seconds: 10),
+        clock: () => now,
+        localIpResolver: () async => const {},
+      );
+
+      expect(service.shouldSkipBackgroundScan(), isFalse);
+
+      final gen = service.beginScanGeneration();
+      expect(service.shouldSkipBackgroundScan(), isTrue);
+
+      service.markScanCompleted(gen);
+      service.endScanGeneration(gen);
+      expect(service.shouldSkipBackgroundScan(), isTrue);
+
+      now = now.add(const Duration(seconds: 9));
+      expect(service.shouldSkipBackgroundScan(), isTrue);
+
+      now = now.add(const Duration(seconds: 1));
+      expect(service.shouldSkipBackgroundScan(), isFalse);
+    });
   });
 
   group('Platform discovery strategy (Desktop CLI-first + Mobile Web API)', () {

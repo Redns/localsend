@@ -27,6 +27,7 @@ import 'package:localsend_app/provider/tv_provider.dart';
 import 'package:localsend_app/provider/version_provider.dart';
 import 'package:localsend_app/provider/whats_new_provider.dart';
 import 'package:localsend_app/provider/window_dimensions_provider.dart';
+import 'package:localsend_app/tailscale/tailscale_discovery_service.dart';
 import 'package:localsend_app/util/changelog.dart';
 import 'package:localsend_app/util/i18n.dart';
 import 'package:localsend_app/util/native/autostart_helper.dart';
@@ -239,6 +240,7 @@ Future<void> postInit(BuildContext context, Ref ref, bool appStart) async {
 
   try {
     ref.redux(nearbyDevicesProvider).dispatchAsync(StartDiscoveryListener()); // ignore: unawaited_futures
+    unawaited(ref.global.dispatchAsync(StartTailscaleScan(force: false)));
   } catch (e) {
     _logger.warning('Starting discovery listener failed', e);
   }

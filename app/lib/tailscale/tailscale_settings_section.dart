@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:localsend_app/config/theme.dart';
 import 'package:localsend_app/gen/strings.g.dart';
@@ -83,6 +85,10 @@ class _TailscaleSettingsSectionState extends State<TailscaleSettingsSection> wit
       _testing = false;
       _testResult = result;
     });
+
+    if (result.success && settings.enabled) {
+      unawaited(ref.global.dispatchAsync(StartTailscaleScan()));
+    }
   }
 
   List<Widget> _buildOAuthFields(_TailscaleStrings strings) {
@@ -169,6 +175,9 @@ class _TailscaleSettingsSectionState extends State<TailscaleSettingsSection> wit
           value: settings.enabled,
           onChanged: (enabled) async {
             await ref.notifier(tailscaleSettingsProvider).setEnabled(enabled);
+            if (enabled) {
+              unawaited(ref.global.dispatchAsync(StartTailscaleScan()));
+            }
           },
         ),
         AnimatedCrossFade(
