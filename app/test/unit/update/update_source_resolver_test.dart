@@ -54,7 +54,7 @@ void main() {
   });
 
   group('buildMetadataCandidates', () {
-    test('builds official GitHub API + latest.json fallback', () {
+    test('builds official GitHub latest.json first with API fallback', () {
       final candidates = buildMetadataCandidates(
         const UpdateSettingsState(
           sourceType: UpdateSourceType.github,
@@ -62,8 +62,8 @@ void main() {
         ),
       );
       expect(candidates.map((c) => c.uri.toString()).toList(), [
-        'https://api.github.com/repos/Redns/localsend/releases/latest',
         'https://github.com/Redns/localsend/releases/latest/download/latest.json',
+        'https://api.github.com/repos/Redns/localsend/releases/latest',
       ]);
       expect(candidates.every((c) => !c.applyMirrorToAssets), isTrue);
     });
@@ -120,6 +120,7 @@ void main() {
             'name': 'LocalSend-1.19.2-windows-x86-64.exe',
             'browser_download_url': 'https://github.com/Redns/localsend/releases/download/v1.19.2-tailscale.3/LocalSend-1.19.2-windows-x86-64.exe',
             'size': 25000000,
+            'digest': 'sha256:DEADBEEF0123',
           },
         ],
       };
@@ -135,6 +136,7 @@ void main() {
       expect(release.tagName, 'v1.19.2-tailscale.3');
       expect(release.notes, 'Added auto-update');
       expect(release.assets, hasLength(1));
+      expect(release.assets.first.sha256, 'deadbeef0123');
       expect(
         release.assets.first.downloadUrl.toString(),
         'https://ghfast.top/https://github.com/Redns/localsend/releases/download/v1.19.2-tailscale.3/LocalSend-1.19.2-windows-x86-64.exe',
@@ -173,15 +175,15 @@ void main() {
   group('selectBestAsset', () {
     final releaseAssets = [
       UpdateAsset(name: 'latest.json', downloadUrl: Uri.parse('https://example.com/latest.json')),
-      UpdateAsset(name: 'LocalSend-1.19.2-windows-x86-64.exe', downloadUrl: Uri.parse('https://example.com/win.exe')),
-      UpdateAsset(name: 'LocalSend-1.19.2-windows-x86-64.zip', downloadUrl: Uri.parse('https://example.com/win.zip')),
-      UpdateAsset(name: 'LocalSend-1.19.2-macos.dmg', downloadUrl: Uri.parse('https://example.com/macos.dmg')),
-      UpdateAsset(name: 'LocalSend-1.19.2-android-arm64v8.apk', downloadUrl: Uri.parse('https://example.com/arm64.apk')),
-      UpdateAsset(name: 'LocalSend-1.19.2-android-arm32v7.apk', downloadUrl: Uri.parse('https://example.com/arm32.apk')),
-      UpdateAsset(name: 'LocalSend-1.19.2-android-x64.apk', downloadUrl: Uri.parse('https://example.com/x64.apk')),
-      UpdateAsset(name: 'LocalSend-1.19.2-linux-x86-64.AppImage', downloadUrl: Uri.parse('https://example.com/linux.AppImage')),
-      UpdateAsset(name: 'LocalSend-1.19.2-linux-x86-64.deb', downloadUrl: Uri.parse('https://example.com/linux.deb')),
-      UpdateAsset(name: 'LocalSend-1.19.2-linux-x86-64.tar.gz', downloadUrl: Uri.parse('https://example.com/linux.tar.gz')),
+      UpdateAsset(name: 'LocalSend-1.19.2-tailscale.4-windows-x86-64.exe', downloadUrl: Uri.parse('https://example.com/win.exe')),
+      UpdateAsset(name: 'LocalSend-1.19.2-tailscale.4-windows-x86-64.zip', downloadUrl: Uri.parse('https://example.com/win.zip')),
+      UpdateAsset(name: 'LocalSend-1.19.2-tailscale.4-macos.dmg', downloadUrl: Uri.parse('https://example.com/macos.dmg')),
+      UpdateAsset(name: 'LocalSend-1.19.2-tailscale.4-android-arm64v8.apk', downloadUrl: Uri.parse('https://example.com/arm64.apk')),
+      UpdateAsset(name: 'LocalSend-1.19.2-tailscale.4-android-arm32v7.apk', downloadUrl: Uri.parse('https://example.com/arm32.apk')),
+      UpdateAsset(name: 'LocalSend-1.19.2-tailscale.4-android-x64.apk', downloadUrl: Uri.parse('https://example.com/x64.apk')),
+      UpdateAsset(name: 'LocalSend-1.19.2-tailscale.4-linux-x86-64.AppImage', downloadUrl: Uri.parse('https://example.com/linux.AppImage')),
+      UpdateAsset(name: 'LocalSend-1.19.2-tailscale.4-linux-x86-64.deb', downloadUrl: Uri.parse('https://example.com/linux.deb')),
+      UpdateAsset(name: 'LocalSend-1.19.2-tailscale.4-linux-x86-64.tar.gz', downloadUrl: Uri.parse('https://example.com/linux.tar.gz')),
     ];
 
     test('selects exe for installed Windows and zip for portable Windows', () {
@@ -189,13 +191,13 @@ void main() {
         releaseAssets,
         const UpdatePlatformTarget(platform: TargetPlatform.windows, arch: 'x64', isPortable: false),
       );
-      expect(installed?.name, 'LocalSend-1.19.2-windows-x86-64.exe');
+      expect(installed?.name, 'LocalSend-1.19.2-tailscale.4-windows-x86-64.exe');
 
       final portable = selectBestAsset(
         releaseAssets,
         const UpdatePlatformTarget(platform: TargetPlatform.windows, arch: 'x64', isPortable: true),
       );
-      expect(portable?.name, 'LocalSend-1.19.2-windows-x86-64.zip');
+      expect(portable?.name, 'LocalSend-1.19.2-tailscale.4-windows-x86-64.zip');
     });
 
     test('selects DMG for macOS', () {
@@ -203,7 +205,7 @@ void main() {
         releaseAssets,
         const UpdatePlatformTarget(platform: TargetPlatform.macOS, arch: 'arm64'),
       );
-      expect(mac?.name, 'LocalSend-1.19.2-macos.dmg');
+      expect(mac?.name, 'LocalSend-1.19.2-tailscale.4-macos.dmg');
     });
 
     test('selects matching Android ABI APK', () {
@@ -211,13 +213,13 @@ void main() {
         releaseAssets,
         const UpdatePlatformTarget(platform: TargetPlatform.android, arch: 'arm64', androidAbis: ['arm64-v8a', 'armeabi-v7a']),
       );
-      expect(arm64?.name, 'LocalSend-1.19.2-android-arm64v8.apk');
+      expect(arm64?.name, 'LocalSend-1.19.2-tailscale.4-android-arm64v8.apk');
 
       final arm32 = selectBestAsset(
         releaseAssets,
         const UpdatePlatformTarget(platform: TargetPlatform.android, arch: 'arm32', androidAbis: ['armeabi-v7a']),
       );
-      expect(arm32?.name, 'LocalSend-1.19.2-android-arm32v7.apk');
+      expect(arm32?.name, 'LocalSend-1.19.2-tailscale.4-android-arm32v7.apk');
     });
 
     test('selects Linux package matching environment', () {
@@ -225,13 +227,13 @@ void main() {
         releaseAssets,
         const UpdatePlatformTarget(platform: TargetPlatform.linux, arch: 'x64', isAppImage: true, hasDpkg: true),
       );
-      expect(appImage?.name, 'LocalSend-1.19.2-linux-x86-64.AppImage');
+      expect(appImage?.name, 'LocalSend-1.19.2-tailscale.4-linux-x86-64.AppImage');
 
       final deb = selectBestAsset(
         releaseAssets,
         const UpdatePlatformTarget(platform: TargetPlatform.linux, arch: 'x64', hasDpkg: true),
       );
-      expect(deb?.name, 'LocalSend-1.19.2-linux-x86-64.deb');
+      expect(deb?.name, 'LocalSend-1.19.2-tailscale.4-linux-x86-64.deb');
     });
 
     test('returns null on iOS', () {

@@ -244,16 +244,11 @@ class _TailscaleSettingsSectionState extends State<TailscaleSettingsSection> wit
                     ),
                   ),
                 ),
-                AnimatedCrossFade(
-                  crossFadeState: _showDesktopWebApiFallback ? CrossFadeState.showSecond : CrossFadeState.showFirst,
-                  duration: const Duration(milliseconds: 200),
-                  alignment: Alignment.topLeft,
-                  firstChild: const SizedBox.shrink(),
-                  secondChild: Column(
+                if (_showDesktopWebApiFallback)
+                  Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: _buildOAuthFields(strings),
                   ),
-                ),
               ],
             ],
           ),

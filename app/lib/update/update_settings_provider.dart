@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:collection/collection.dart';
 import 'package:localsend_app/update/update_models.dart';
 import 'package:refena_flutter/refena_flutter.dart';
@@ -120,6 +122,10 @@ final updateSettingsProvider = NotifierProvider<UpdateSettingsService, UpdateSet
 class UpdateSettingsService extends PureNotifier<UpdateSettingsState> {
   final UpdateSettingsStorage _storage;
   Future<UpdateSettingsState>? _loadFuture;
+  Timer? _textPersistDebounce;
+  bool _dirtyRepo = false;
+  bool _dirtyMirror = false;
+  bool _dirtyCustomUrl = false;
   bool _disposed = false;
 
   UpdateSettingsService(this._storage);
@@ -134,14 +140,17 @@ class UpdateSettingsService extends PureNotifier<UpdateSettingsState> {
   @override
   void dispose() {
     _disposed = true;
+    _textPersistDebounce?.cancel();
+    unawaited(_flushPendingTextWrites());
     super.dispose();
   }
 
-  Future<UpdateSettingsState> ensureLoaded() {
-    if (state.loaded) {
-      return Future.value(state);
+  Future<UpdateSettingsState> ensureLoaded() async {
+    if (!state.loaded) {
+      await (_loadFuture ??= _load());
     }
-    return _loadFuture ??= _load();
+    await _flushPendingTextWrites();
+    return state;
   }
 
   Future<UpdateSettingsState> _load() async {
@@ -160,56 +169,90 @@ class UpdateSettingsService extends PureNotifier<UpdateSettingsState> {
   }
 
   Future<void> setSourceType(UpdateSourceType sourceType) async {
-    await ensureLoaded();
-    await _storage.setSourceType(sourceType);
+    if (state.sourceType == sourceType && state.loaded) {
+      return;
+    }
     if (!_disposed) {
       state = state.copyWith(sourceType: sourceType, loaded: true);
     }
+    // Defer synchronous Windows file writes until after the current frame paints.
+    await Future<void>.delayed(Duration.zero);
+    await _storage.setSourceType(sourceType);
   }
 
-  Future<void> setGithubRepo(String repo) async {
-    await ensureLoaded();
+  void setGithubRepo(String repo) {
     final trimmed = repo.trim();
-    await _storage.setGithubRepo(trimmed);
     if (!_disposed) {
       state = state.copyWith(
         githubRepo: trimmed.isEmpty ? defaultUpdateGithubRepo : trimmed,
         loaded: true,
       );
     }
+    _dirtyRepo = true;
+    _scheduleTextPersist();
   }
 
-  Future<void> setGithubMirrorUrl(String mirrorUrl) async {
-    await ensureLoaded();
+  void setGithubMirrorUrl(String mirrorUrl) {
     final trimmed = mirrorUrl.trim();
-    await _storage.setGithubMirrorUrl(trimmed);
     if (!_disposed) {
       state = state.copyWith(githubMirrorUrl: trimmed, loaded: true);
     }
+    _dirtyMirror = true;
+    _scheduleTextPersist();
   }
 
-  Future<void> setCustomManifestUrl(String manifestUrl) async {
-    await ensureLoaded();
+  void setCustomManifestUrl(String manifestUrl) {
     final trimmed = manifestUrl.trim();
-    await _storage.setCustomManifestUrl(trimmed);
     if (!_disposed) {
       state = state.copyWith(customManifestUrl: trimmed, loaded: true);
     }
+    _dirtyCustomUrl = true;
+    _scheduleTextPersist();
   }
 
   Future<void> setAutoCheck(bool enabled) async {
-    await ensureLoaded();
-    await _storage.setAutoCheck(enabled);
+    if (state.autoCheck == enabled && state.loaded) {
+      return;
+    }
     if (!_disposed) {
       state = state.copyWith(autoCheck: enabled, loaded: true);
     }
+    await Future<void>.delayed(Duration.zero);
+    await _storage.setAutoCheck(enabled);
   }
 
   Future<void> setAutoDownload(bool enabled) async {
-    await ensureLoaded();
-    await _storage.setAutoDownload(enabled);
+    if (state.autoDownload == enabled && state.loaded) {
+      return;
+    }
     if (!_disposed) {
       state = state.copyWith(autoDownload: enabled, loaded: true);
+    }
+    await Future<void>.delayed(Duration.zero);
+    await _storage.setAutoDownload(enabled);
+  }
+
+  void _scheduleTextPersist() {
+    _textPersistDebounce?.cancel();
+    _textPersistDebounce = Timer(const Duration(milliseconds: 250), () {
+      unawaited(_flushPendingTextWrites());
+    });
+  }
+
+  Future<void> _flushPendingTextWrites() async {
+    _textPersistDebounce?.cancel();
+    _textPersistDebounce = null;
+    if (_dirtyRepo) {
+      _dirtyRepo = false;
+      await _storage.setGithubRepo(state.githubRepo);
+    }
+    if (_dirtyMirror) {
+      _dirtyMirror = false;
+      await _storage.setGithubMirrorUrl(state.githubMirrorUrl);
+    }
+    if (_dirtyCustomUrl) {
+      _dirtyCustomUrl = false;
+      await _storage.setCustomManifestUrl(state.customManifestUrl);
     }
   }
 }

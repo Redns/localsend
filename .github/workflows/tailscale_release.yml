@@ -7,9 +7,9 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: "Release tag (e.g. v1.19.2-tailscale.3)"
+        description: "Release tag (e.g. v1.19.2-tailscale.4)"
         required: true
-        default: "v1.19.2-tailscale.3"
+        default: "v1.19.2-tailscale.4"
       publish_run_id:
         description: "Optional: publish existing artifacts from a previous workflow run ID without rebuilding"
         required: false
@@ -92,18 +92,18 @@ jobs:
 
       - name: Prepare Inno Setup payload and compile installer (unsigned)
         run: |
-          $version = "${{ needs.meta.outputs.version }}"
+          $appVersion = "${{ needs.meta.outputs.app_version }}"
           New-Item -ItemType Directory -Force -Path "${{ runner.temp }}\inno" | Out-Null
           Copy-Item -Path "app\build\windows\x64\runner\Release\*" -Destination "${{ runner.temp }}\inno" -Recurse
           Copy-Item -Path "app\assets\packaging\logo.ico" -Destination "${{ runner.temp }}\inno"
           Copy-Item -Path "support\build\windows\x64\*" -Destination "${{ runner.temp }}\inno" -Recurse
           New-Item -ItemType Directory -Force -Path "${{ runner.temp }}\inno-result" | Out-Null
           iscc /DSkipSignTool /DSkipMsixHelper "/DPayloadDir=${{ runner.temp }}\inno" "/DResultDir=${{ runner.temp }}\inno-result" support\scripts\compile_windows_exe-inno.iss
-          Rename-Item -Path "${{ runner.temp }}\inno-result\localsend.exe" -NewName "LocalSend-$version-windows-x86-64.exe"
+          Rename-Item -Path "${{ runner.temp }}\inno-result\localsend.exe" -NewName "LocalSend-$appVersion-windows-x86-64.exe"
 
       - name: Build portable ZIP (unsigned)
         run: |
-          $version = "${{ needs.meta.outputs.version }}"
+          $appVersion = "${{ needs.meta.outputs.app_version }}"
           $portableDir = "${{ runner.temp }}\portable"
           New-Item -ItemType Directory -Force -Path $portableDir | Out-Null
           Copy-Item -Path "app\build\windows\x64\runner\Release\*" -Destination $portableDir -Recurse
@@ -112,15 +112,15 @@ jobs:
           Copy-Item -Path "support\build\windows\x64\vcruntime140.dll" -Destination $portableDir
           Copy-Item -Path "support\build\windows\x64\vcruntime140_1.dll" -Destination $portableDir
           Remove-Item -Force -ErrorAction SilentlyContinue "$portableDir\localsend_msix_helper.msix", "$portableDir\install_msix_helper.ps1", "$portableDir\localsend_app.exe.manifest"
-          Compress-Archive -Path "$portableDir\*" -DestinationPath "${{ runner.temp }}\inno-result\LocalSend-$version-windows-x86-64.zip"
+          Compress-Archive -Path "$portableDir\*" -DestinationPath "${{ runner.temp }}\inno-result\LocalSend-$appVersion-windows-x86-64.zip"
 
       - name: Upload Windows artifacts
         uses: actions/upload-artifact@v6
         with:
           name: windows-x86-64-result
           path: |
-            ${{ runner.temp }}\inno-result\LocalSend-${{ needs.meta.outputs.version }}-windows-x86-64.exe
-            ${{ runner.temp }}\inno-result\LocalSend-${{ needs.meta.outputs.version }}-windows-x86-64.zip
+            ${{ runner.temp }}\inno-result\LocalSend-${{ needs.meta.outputs.app_version }}-windows-x86-64.exe
+            ${{ runner.temp }}\inno-result\LocalSend-${{ needs.meta.outputs.app_version }}-windows-x86-64.zip
           if-no-files-found: error
 
   build_macos:
@@ -158,19 +158,19 @@ jobs:
 
       - name: Ad-hoc sign and create DMG
         run: |
-          VERSION="${{ needs.meta.outputs.version }}"
+          APP_VERSION="${{ needs.meta.outputs.app_version }}"
           APP_PATH="app/build/macos/Build/Products/Release/LocalSend.app"
           codesign --deep --force --sign - "$APP_PATH"
           mkdir -p dmg-staging
           cp -R "$APP_PATH" dmg-staging/
           ln -s /Applications dmg-staging/Applications
-          hdiutil create -volname "LocalSend" -srcfolder dmg-staging -ov -format UDZO "LocalSend-${VERSION}-macos.dmg"
+          hdiutil create -volname "LocalSend" -srcfolder dmg-staging -ov -format UDZO "LocalSend-${APP_VERSION}-macos.dmg"
 
       - name: Upload macOS artifact
         uses: actions/upload-artifact@v6
         with:
           name: macos-dmg-result
-          path: LocalSend-${{ needs.meta.outputs.version }}-macos.dmg
+          path: LocalSend-${{ needs.meta.outputs.app_version }}-macos.dmg
           if-no-files-found: error
 
   build_linux_tar_x64:
@@ -258,11 +258,11 @@ jobs:
 
       - name: Rename APKs
         run: |
-          VERSION="${{ needs.meta.outputs.version }}"
+          APP_VERSION="${{ needs.meta.outputs.app_version }}"
           mkdir -p android-out
-          cp /tmp/build/app/build/app/outputs/flutter-apk/app-arm64-v8a-release.apk "android-out/LocalSend-${VERSION}-android-arm64v8.apk"
-          cp /tmp/build/app/build/app/outputs/flutter-apk/app-armeabi-v7a-release.apk "android-out/LocalSend-${VERSION}-android-arm32v7.apk"
-          cp /tmp/build/app/build/app/outputs/flutter-apk/app-x86_64-release.apk "android-out/LocalSend-${VERSION}-android-x64.apk"
+          cp /tmp/build/app/build/app/outputs/flutter-apk/app-arm64-v8a-release.apk "android-out/LocalSend-${APP_VERSION}-android-arm64v8.apk"
+          cp /tmp/build/app/build/app/outputs/flutter-apk/app-armeabi-v7a-release.apk "android-out/LocalSend-${APP_VERSION}-android-arm32v7.apk"
+          cp /tmp/build/app/build/app/outputs/flutter-apk/app-x86_64-release.apk "android-out/LocalSend-${APP_VERSION}-android-x64.apk"
 
       - name: Upload Android APKs
         uses: actions/upload-artifact@v6
@@ -304,14 +304,14 @@ jobs:
 
       - name: Collect release assets
         run: |
-          VERSION="${{ needs.meta.outputs.version }}"
+          APP_VERSION="${{ needs.meta.outputs.app_version }}"
           mkdir -p release-assets
           [ -d artifacts/windows-x86-64-result ] && cp artifacts/windows-x86-64-result/* release-assets/
           [ -d artifacts/macos-dmg-result ] && cp artifacts/macos-dmg-result/* release-assets/
           [ -d artifacts/android-apk-result ] && cp artifacts/android-apk-result/* release-assets/
-          [ -d artifacts/tar-gz-x86-64-result ] && cp artifacts/tar-gz-x86-64-result/*.tar.gz "release-assets/LocalSend-${VERSION}-linux-x86-64.tar.gz"
-          [ -d artifacts/deb-x86-64-result ] && cp artifacts/deb-x86-64-result/*.deb "release-assets/LocalSend-${VERSION}-linux-x86-64.deb"
-          [ -d artifacts/appimage-x86-64-result ] && cp artifacts/appimage-x86-64-result/*.AppImage "release-assets/LocalSend-${VERSION}-linux-x86-64.AppImage"
+          [ -d artifacts/tar-gz-x86-64-result ] && cp artifacts/tar-gz-x86-64-result/*.tar.gz "release-assets/LocalSend-${APP_VERSION}-linux-x86-64.tar.gz"
+          [ -d artifacts/deb-x86-64-result ] && cp artifacts/deb-x86-64-result/*.deb "release-assets/LocalSend-${APP_VERSION}-linux-x86-64.deb"
+          [ -d artifacts/appimage-x86-64-result ] && cp artifacts/appimage-x86-64-result/*.AppImage "release-assets/LocalSend-${APP_VERSION}-linux-x86-64.AppImage"
           ls -lh release-assets/
           test -n "$(ls -A release-assets)"
 

@@ -29,6 +29,7 @@ class CustomDropdownButton<T> extends StatelessWidget {
         child: DropdownButton<T>(
           value: value,
           isExpanded: expanded,
+          elevation: 2,
           padding: const EdgeInsets.symmetric(horizontal: 12),
           underline: Container(),
           borderRadius: borderRadius,

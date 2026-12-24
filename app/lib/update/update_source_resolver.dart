@@ -117,11 +117,15 @@ List<UpdateMetadataCandidate> buildMetadataCandidates(UpdateSettingsState settin
     case UpdateSourceType.github:
       final repo = normalizeGithubRepo(settings.effectiveGithubRepo);
       return [
-        UpdateMetadataCandidate(
-          uri: Uri.https('api.github.com', '/repos/$repo/releases/latest'),
-        ),
+        // Prefer release-attached latest.json first: avoids api.github.com's
+        // 60 req/hr unauthenticated rate limit (common 403 on shared VPN/proxy IPs)
+        // and includes SHA-256 checksums.
         UpdateMetadataCandidate(
           uri: Uri.https('github.com', '/$repo/releases/latest/download/latest.json'),
+        ),
+        // Fallback to GitHub Releases API for older releases or repos without latest.json.
+        UpdateMetadataCandidate(
+          uri: Uri.https('api.github.com', '/repos/$repo/releases/latest'),
         ),
       ];
 
@@ -354,14 +358,29 @@ UpdateAsset? _parseAssetObject(
     final String s => int.tryParse(s),
     _ => null,
   };
-  final sha256Raw = _firstNonEmptyString([json['sha256'], json['sha_256']]);
+  final sha256Raw = _extractSha256(json);
 
   return UpdateAsset(
     name: name,
     downloadUrl: downloadUrl,
     size: size,
-    sha256: sha256Raw?.toLowerCase(),
+    sha256: sha256Raw,
   );
+}
+
+String? _extractSha256(Map<String, dynamic> json) {
+  final direct = _firstNonEmptyString([json['sha256'], json['sha_256']]);
+  if (direct != null) {
+    return direct.toLowerCase();
+  }
+  final digest = _firstNonEmptyString([json['digest']]);
+  if (digest != null && digest.toLowerCase().startsWith('sha256:')) {
+    final hex = digest.substring('sha256:'.length).trim();
+    if (hex.isNotEmpty) {
+      return hex.toLowerCase();
+    }
+  }
+  return null;
 }
 
 Uri? _resolveAssetUri(

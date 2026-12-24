@@ -349,5 +349,18 @@ void main() {
       expect(File(destBad).existsSync(), isFalse);
       expect(File('$destBad.part').existsSync(), isFalse);
     });
+
+    test('parses Windows proxy server registry values accurately', () {
+      expect(parseWindowsProxyServer('127.0.0.1:7897', scheme: 'https'), 'PROXY 127.0.0.1:7897');
+      expect(
+        parseWindowsProxyServer('http=127.0.0.1:8080;https=127.0.0.1:8443', scheme: 'https'),
+        'PROXY 127.0.0.1:8443',
+      );
+      expect(
+        parseWindowsProxyServer('http=127.0.0.1:8080', scheme: 'https'),
+        'PROXY 127.0.0.1:8080',
+      );
+      expect(parseWindowsProxyServer('', scheme: 'https'), 'DIRECT');
+    });
   });
 }

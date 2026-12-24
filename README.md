@@ -170,8 +170,8 @@ Each fork release uploads a `latest.json` manifest alongside its installers (wit
   "notes": "Release notes...",
   "assets": [
     {
-      "name": "LocalSend-1.19.2-windows-x86-64.exe",
-      "url": "LocalSend-1.19.2-windows-x86-64.exe",
+      "name": "LocalSend-1.19.2-tailscale.4-windows-x86-64.exe",
+      "url": "LocalSend-1.19.2-tailscale.4-windows-x86-64.exe",
       "size": 28400000,
       "sha256": "..."
     }
