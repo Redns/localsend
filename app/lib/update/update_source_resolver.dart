@@ -54,7 +54,7 @@ class UpdatePlatformTarget {
 String normalizeGithubRepo(String raw) {
   var value = raw.trim();
   if (value.isEmpty) {
-    return defaultUpdateGithubRepo;
+    return defaultUpdateGithubRepoSlug;
   }
 
   final uri = Uri.tryParse(value);

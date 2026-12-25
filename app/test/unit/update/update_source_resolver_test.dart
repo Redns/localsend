@@ -9,7 +9,14 @@ void main() {
       expect(normalizeGithubRepo('Redns/localsend'), 'Redns/localsend');
       expect(normalizeGithubRepo('https://github.com/Redns/localsend'), 'Redns/localsend');
       expect(normalizeGithubRepo('https://github.com/Redns/localsend.git'), 'Redns/localsend');
-      expect(normalizeGithubRepo(''), defaultUpdateGithubRepo);
+      expect(normalizeGithubRepo(''), defaultUpdateGithubRepoSlug);
+    });
+
+    test('formats GitHub repo values as full URLs for display', () {
+      expect(formatGithubRepoUrl(''), 'https://github.com/Redns/localsend');
+      expect(formatGithubRepoUrl('Redns/localsend'), 'https://github.com/Redns/localsend');
+      expect(formatGithubRepoUrl('https://github.com/Redns/localsend/'), 'https://github.com/Redns/localsend');
+      expect(formatGithubRepoUrl('https://github.com/Redns/localsend.git'), 'https://github.com/Redns/localsend');
     });
 
     test('rejects malformed repo inputs', () {
@@ -58,7 +65,7 @@ void main() {
       final candidates = buildMetadataCandidates(
         const UpdateSettingsState(
           sourceType: UpdateSourceType.github,
-          githubRepo: 'Redns/localsend',
+          githubRepo: 'https://github.com/Redns/localsend',
         ),
       );
       expect(candidates.map((c) => c.uri.toString()).toList(), [
@@ -72,7 +79,7 @@ void main() {
       final candidates = buildMetadataCandidates(
         const UpdateSettingsState(
           sourceType: UpdateSourceType.githubMirror,
-          githubRepo: 'Redns/localsend',
+          githubRepo: 'https://github.com/Redns/localsend',
           githubMirrorUrl: 'https://ghfast.top/',
         ),
       );

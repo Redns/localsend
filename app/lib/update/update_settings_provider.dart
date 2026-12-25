@@ -58,7 +58,7 @@ class SharedPreferencesUpdateSettingsStorage implements UpdateSettingsStorage {
     final prefs = await _getPrefs();
     final sourceRaw = prefs.getString(_updateSourceTypeKey);
     final sourceType = UpdateSourceType.values.firstWhereOrNull((v) => v.name == sourceRaw) ?? UpdateSourceType.github;
-    final githubRepo = prefs.getString(_updateGithubRepoKey) ?? defaultUpdateGithubRepo;
+    final githubRepo = formatGithubRepoUrl(prefs.getString(_updateGithubRepoKey) ?? '');
     final githubMirrorUrl = prefs.getString(_updateGithubMirrorUrlKey) ?? '';
     final customManifestUrl = prefs.getString(_updateCustomManifestUrlKey) ?? '';
     final autoCheck = prefs.getBool(_updateAutoCheckKey) ?? false;

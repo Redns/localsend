@@ -1,6 +1,30 @@
 import 'package:collection/collection.dart';
 
-const String defaultUpdateGithubRepo = 'Redns/localsend';
+const String defaultUpdateGithubRepoSlug = 'Redns/localsend';
+const String defaultUpdateGithubRepo = 'https://github.com/$defaultUpdateGithubRepoSlug';
+
+/// Formats a GitHub repository value as a full `https://github.com/owner/repo` URL
+/// for display in settings inputs while preserving custom URLs.
+String formatGithubRepoUrl(String raw) {
+  var value = raw.trim();
+  if (value.isEmpty) {
+    return defaultUpdateGithubRepo;
+  }
+  final uri = Uri.tryParse(value);
+  if (uri != null && (uri.isScheme('http') || uri.isScheme('https')) && uri.host.isNotEmpty) {
+    value = value.replaceAll(RegExp(r'/+$'), '');
+    if (value.endsWith('.git')) {
+      value = value.substring(0, value.length - 4);
+    }
+    return value;
+  }
+  final cleaned = value.replaceAll(RegExp(r'^/+|/+$'), '').replaceFirst(RegExp(r'\.git$'), '');
+  final parts = cleaned.split('/');
+  if (parts.length == 2 && parts[0].isNotEmpty && parts[1].isNotEmpty) {
+    return 'https://github.com/${parts[0]}/${parts[1]}';
+  }
+  return value;
+}
 
 /// Supported update distribution backends.
 enum UpdateSourceType {

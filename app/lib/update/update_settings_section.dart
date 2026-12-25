@@ -13,6 +13,7 @@ import 'package:localsend_app/update/update_service.dart';
 import 'package:localsend_app/update/update_settings_provider.dart';
 import 'package:localsend_app/update/update_strings.dart';
 import 'package:localsend_app/util/native/platform_check.dart';
+import 'package:localsend_app/widget/custom_dropdown_button.dart';
 import 'package:localsend_app/widget/tv_focus_ring.dart';
 import 'package:refena_flutter/refena_flutter.dart';
 
@@ -60,7 +61,7 @@ class _UpdateSettingsSectionState extends State<UpdateSettingsSection> with Refe
       return;
     }
     _controllersInitialized = true;
-    _githubRepoController.text = settings.githubRepo;
+    _githubRepoController.text = formatGithubRepoUrl(settings.githubRepo);
     _githubMirrorController.text = settings.githubMirrorUrl;
     _customUrlController.text = settings.customManifestUrl;
   }
@@ -212,13 +213,24 @@ class _UpdateSettingsSectionState extends State<UpdateSettingsSection> with Refe
                       unawaited(ref.notifier(updateSettingsProvider).setAutoDeleteInstaller(enabled));
                     },
                   ),
-                _UpdateSourceSelector(
+                _UpdateEntry(
                   label: strings.sourceLabel,
-                  value: settings.sourceType,
-                  strings: strings,
-                  onChanged: (sourceType) {
-                    unawaited(ref.notifier(updateSettingsProvider).setSourceType(sourceType));
-                  },
+                  child: CustomDropdownButton<UpdateSourceType>(
+                    value: settings.sourceType,
+                    items: UpdateSourceType.values.map((sourceType) {
+                      return DropdownMenuItem(
+                        value: sourceType,
+                        alignment: Alignment.center,
+                        child: Text(
+                          strings.sourceName(sourceType),
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      );
+                    }).toList(),
+                    onChanged: (sourceType) {
+                      unawaited(ref.notifier(updateSettingsProvider).setSourceType(sourceType));
+                    },
+                  ),
                 ),
                 if (settings.sourceType == UpdateSourceType.github || settings.sourceType == UpdateSourceType.githubMirror)
                   _UpdateWideInputEntry(
@@ -386,73 +398,6 @@ class _UpdateStatusBox extends StatelessWidget {
                   child: Text(strings.openReleasePageButton),
                 ),
             ],
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _UpdateSourceSelector extends StatelessWidget {
-  final String label;
-  final UpdateSourceType value;
-  final UpdateStrings strings;
-  final ValueChanged<UpdateSourceType> onChanged;
-
-  const _UpdateSourceSelector({
-    required this.label,
-    required this.value,
-    required this.strings,
-    required this.onChanged,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final borderRadius = theme.inputDecorationTheme.borderRadius;
-    final fillColor = theme.inputDecorationTheme.fillColor ?? theme.colorScheme.secondaryContainer;
-
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 15),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(label),
-          const SizedBox(height: 8),
-          Container(
-            padding: const EdgeInsets.all(3),
-            decoration: BoxDecoration(
-              color: fillColor,
-              borderRadius: borderRadius,
-            ),
-            child: Row(
-              children: UpdateSourceType.values.map((sourceType) {
-                final selected = sourceType == value;
-                return Expanded(
-                  child: Material(
-                    color: selected ? theme.colorScheme.primary : Colors.transparent,
-                    borderRadius: borderRadius,
-                    child: InkWell(
-                      borderRadius: borderRadius,
-                      onTap: selected ? null : () => onChanged(sourceType),
-                      child: Padding(
-                        padding: const EdgeInsets.symmetric(vertical: 9, horizontal: 6),
-                        child: Text(
-                          strings.sourceName(sourceType),
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          textAlign: TextAlign.center,
-                          style: theme.textTheme.labelLarge?.copyWith(
-                            color: selected ? theme.colorScheme.onPrimary : theme.colorScheme.onSurface,
-                            fontWeight: selected ? FontWeight.w600 : FontWeight.normal,
-                          ),
-                        ),
-                      ),
-                    ),
-                  ),
-                );
-              }).toList(),
-            ),
           ),
         ],
       ),
