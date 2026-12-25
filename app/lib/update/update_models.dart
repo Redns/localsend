@@ -22,6 +22,8 @@ class UpdateSettingsState {
   final String customManifestUrl;
   final bool autoCheck;
   final bool autoDownload;
+  final String downloadDirectory;
+  final bool autoDeleteInstaller;
   final bool loaded;
 
   const UpdateSettingsState({
@@ -31,6 +33,8 @@ class UpdateSettingsState {
     this.customManifestUrl = '',
     this.autoCheck = false,
     this.autoDownload = false,
+    this.downloadDirectory = '',
+    this.autoDeleteInstaller = false,
     this.loaded = false,
   });
 
@@ -46,6 +50,8 @@ class UpdateSettingsState {
     String? customManifestUrl,
     bool? autoCheck,
     bool? autoDownload,
+    String? downloadDirectory,
+    bool? autoDeleteInstaller,
     bool? loaded,
   }) {
     return UpdateSettingsState(
@@ -55,6 +61,8 @@ class UpdateSettingsState {
       customManifestUrl: customManifestUrl ?? this.customManifestUrl,
       autoCheck: autoCheck ?? this.autoCheck,
       autoDownload: autoDownload ?? this.autoDownload,
+      downloadDirectory: downloadDirectory ?? this.downloadDirectory,
+      autoDeleteInstaller: autoDeleteInstaller ?? this.autoDeleteInstaller,
       loaded: loaded ?? this.loaded,
     );
   }
@@ -70,6 +78,8 @@ class UpdateSettingsState {
             customManifestUrl == other.customManifestUrl &&
             autoCheck == other.autoCheck &&
             autoDownload == other.autoDownload &&
+            downloadDirectory == other.downloadDirectory &&
+            autoDeleteInstaller == other.autoDeleteInstaller &&
             loaded == other.loaded;
   }
 
@@ -81,8 +91,31 @@ class UpdateSettingsState {
     customManifestUrl,
     autoCheck,
     autoDownload,
+    downloadDirectory,
+    autoDeleteInstaller,
     loaded,
   );
+}
+
+/// Persisted record of a downloaded installer awaiting cleanup once the
+/// target version is installed and running.
+class PendingInstallerCleanup {
+  final String filePath;
+  final String targetVersion;
+
+  const PendingInstallerCleanup({
+    required this.filePath,
+    required this.targetVersion,
+  });
+
+  @override
+  bool operator ==(Object other) {
+    return identical(this, other) ||
+        other is PendingInstallerCleanup && runtimeType == other.runtimeType && filePath == other.filePath && targetVersion == other.targetVersion;
+  }
+
+  @override
+  int get hashCode => Object.hash(filePath, targetVersion);
 }
 
 /// A downloadable installer/package asset belonging to a release.

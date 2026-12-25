@@ -14,8 +14,9 @@ import 'package:test/test.dart';
 
 class _InMemoryUpdateSettingsStorage implements UpdateSettingsStorage {
   UpdateSettingsState _state;
+  PendingInstallerCleanup? pendingCleanup;
 
-  _InMemoryUpdateSettingsStorage(this._state);
+  _InMemoryUpdateSettingsStorage(this._state, {this.pendingCleanup});
 
   @override
   Future<UpdateSettingsState> load() async => _state.copyWith(loaded: true);
@@ -25,6 +26,18 @@ class _InMemoryUpdateSettingsStorage implements UpdateSettingsStorage {
 
   @override
   Future<void> setAutoDownload(bool enabled) async => _state = _state.copyWith(autoDownload: enabled);
+
+  @override
+  Future<void> setDownloadDirectory(String directory) async => _state = _state.copyWith(downloadDirectory: directory.trim());
+
+  @override
+  Future<void> setAutoDeleteInstaller(bool enabled) async => _state = _state.copyWith(autoDeleteInstaller: enabled);
+
+  @override
+  Future<PendingInstallerCleanup?> loadPendingCleanup() async => pendingCleanup;
+
+  @override
+  Future<void> setPendingCleanup(PendingInstallerCleanup? cleanup) async => pendingCleanup = cleanup;
 
   @override
   Future<void> setCustomManifestUrl(String manifestUrl) async => _state = _state.copyWith(customManifestUrl: manifestUrl);
@@ -110,12 +123,14 @@ void main() {
   RefenaContainer createContainer({
     required UpdateSettingsState settings,
     required UpdateHttpClient httpClient,
+    _InMemoryUpdateSettingsStorage? storage,
     String currentVersion = '1.19.2-tailscale.2',
     UpdatePlatformTarget target = const UpdatePlatformTarget(platform: TargetPlatform.windows, arch: 'x64'),
   }) {
+    final resolvedStorage = storage ?? _InMemoryUpdateSettingsStorage(settings);
     return RefenaContainer(
       overrides: [
-        updateSettingsProvider.overrideWithNotifier((_) => UpdateSettingsService(_InMemoryUpdateSettingsStorage(settings))),
+        updateSettingsProvider.overrideWithNotifier((_) => UpdateSettingsService(resolvedStorage)),
         updateProvider.overrideWithNotifier(
           (_) => UpdateService(
             httpClient: httpClient,
@@ -290,6 +305,175 @@ void main() {
       await container.notifier(updateProvider).runStartupAutoCheck();
       expect(httpClient.requestedJsonUris, isEmpty);
       expect(container.read(updateProvider).status, UpdateStatus.idle);
+    });
+
+    test('downloads installer directly into configured custom downloadDirectory and records pending cleanup', () async {
+      final customDir = Directory(p.join(tempDir.path, 'custom-downloads'));
+      final storage = _InMemoryUpdateSettingsStorage(
+        UpdateSettingsState(
+          sourceType: UpdateSourceType.custom,
+          customManifestUrl: 'https://r2.example.com/localsend/latest.json',
+          downloadDirectory: customDir.path,
+          autoDeleteInstaller: true,
+        ),
+      );
+      final httpClient = _FakeUpdateHttpClient(
+        onGetJson: (uri) async => UpdateJsonResponse(
+          statusCode: 200,
+          sameOriginBaseUri: uri,
+          decodedBody: {
+            'version': '1.19.2-tailscale.6',
+            'tag_name': 'v1.19.2-tailscale.6',
+            'assets': [
+              {
+                'name': 'LocalSend-1.19.2-tailscale.6-windows-x86-64.exe',
+                'url': 'LocalSend-1.19.2-tailscale.6-windows-x86-64.exe',
+                'size': 4,
+              },
+            ],
+          },
+        ),
+      );
+
+      final container = createContainer(
+        settings: await storage.load(),
+        storage: storage,
+        httpClient: httpClient,
+        currentVersion: '1.19.2-tailscale.5',
+      );
+      addTearDown(() {
+        container.dispose(updateProvider);
+        container.dispose(updateSettingsProvider);
+      });
+
+      await container.notifier(updateProvider).checkForUpdates(manual: true);
+      final downloaded = await container.notifier(updateProvider).downloadUpdate();
+
+      final expectedPath = p.join(customDir.path, 'LocalSend-1.19.2-tailscale.6-windows-x86-64.exe');
+      expect(downloaded.status, UpdateStatus.downloaded);
+      expect(downloaded.downloadedFilePath, expectedPath);
+      expect(File(expectedPath).existsSync(), isTrue);
+      expect(
+        storage.pendingCleanup,
+        PendingInstallerCleanup(
+          filePath: expectedPath,
+          targetVersion: '1.19.2-tailscale.6',
+        ),
+      );
+    });
+
+    test('cleanupPendingInstallerIfInstalled deletes installer only after target version is running and autoDeleteInstaller is enabled', () async {
+      final customDir = Directory(p.join(tempDir.path, 'user-folder'));
+      await customDir.create(recursive: true);
+      final installerFile = File(p.join(customDir.path, 'LocalSend-1.19.2-tailscale.6-windows-x86-64.exe'));
+      await installerFile.writeAsBytes([1, 2, 3, 4]);
+
+      final pending = PendingInstallerCleanup(
+        filePath: installerFile.path,
+        targetVersion: '1.19.2-tailscale.6',
+      );
+
+      // Case 1: Still running older version -> must NOT delete installer.
+      final oldStorage = _InMemoryUpdateSettingsStorage(
+        const UpdateSettingsState(autoDeleteInstaller: true),
+        pendingCleanup: pending,
+      );
+      final oldContainer = createContainer(
+        settings: await oldStorage.load(),
+        storage: oldStorage,
+        httpClient: _FakeUpdateHttpClient(onGetJson: (_) async => throw StateError('unused')),
+        currentVersion: '1.19.2-tailscale.5',
+      );
+      addTearDown(() {
+        oldContainer.dispose(updateProvider);
+        oldContainer.dispose(updateSettingsProvider);
+      });
+
+      expect(
+        await oldContainer.notifier(updateProvider).cleanupPendingInstallerIfInstalled(retryDelay: Duration.zero, maxAttempts: 1),
+        isFalse,
+      );
+      expect(installerFile.existsSync(), isTrue);
+      expect(oldStorage.pendingCleanup, pending);
+
+      // Case 2: Running upgraded version with autoDeleteInstaller = false -> keep file, clear stale record.
+      final keepStorage = _InMemoryUpdateSettingsStorage(
+        const UpdateSettingsState(autoDeleteInstaller: false),
+        pendingCleanup: pending,
+      );
+      final keepContainer = createContainer(
+        settings: await keepStorage.load(),
+        storage: keepStorage,
+        httpClient: _FakeUpdateHttpClient(onGetJson: (_) async => throw StateError('unused')),
+        currentVersion: '1.19.2-tailscale.6',
+      );
+      addTearDown(() {
+        keepContainer.dispose(updateProvider);
+        keepContainer.dispose(updateSettingsProvider);
+      });
+
+      expect(
+        await keepContainer.notifier(updateProvider).cleanupPendingInstallerIfInstalled(retryDelay: Duration.zero, maxAttempts: 1),
+        isFalse,
+      );
+      expect(installerFile.existsSync(), isTrue);
+      expect(keepStorage.pendingCleanup, isNull);
+
+      // Case 3: Running upgraded version with autoDeleteInstaller = true -> delete file, preserve custom folder.
+      final deleteStorage = _InMemoryUpdateSettingsStorage(
+        const UpdateSettingsState(autoDeleteInstaller: true),
+        pendingCleanup: pending,
+      );
+      final deleteContainer = createContainer(
+        settings: await deleteStorage.load(),
+        storage: deleteStorage,
+        httpClient: _FakeUpdateHttpClient(onGetJson: (_) async => throw StateError('unused')),
+        currentVersion: '1.19.2-tailscale.6',
+      );
+      addTearDown(() {
+        deleteContainer.dispose(updateProvider);
+        deleteContainer.dispose(updateSettingsProvider);
+      });
+
+      expect(
+        await deleteContainer.notifier(updateProvider).cleanupPendingInstallerIfInstalled(retryDelay: Duration.zero, maxAttempts: 1),
+        isTrue,
+      );
+      expect(installerFile.existsSync(), isFalse);
+      expect(customDir.existsSync(), isTrue);
+      expect(deleteStorage.pendingCleanup, isNull);
+
+      // Case 4: Default version subdirectory under download root is pruned when empty.
+      final defaultVersionDir = Directory(p.join(tempDir.path, '1.19.2-tailscale.6'));
+      await defaultVersionDir.create(recursive: true);
+      final defaultInstaller = File(p.join(defaultVersionDir.path, 'LocalSend-1.19.2-tailscale.6-windows-x86-64.exe'));
+      await defaultInstaller.writeAsBytes([1, 2, 3, 4]);
+
+      final defaultStorage = _InMemoryUpdateSettingsStorage(
+        const UpdateSettingsState(autoDeleteInstaller: true),
+        pendingCleanup: PendingInstallerCleanup(
+          filePath: defaultInstaller.path,
+          targetVersion: '1.19.2-tailscale.6',
+        ),
+      );
+      final defaultContainer = createContainer(
+        settings: await defaultStorage.load(),
+        storage: defaultStorage,
+        httpClient: _FakeUpdateHttpClient(onGetJson: (_) async => throw StateError('unused')),
+        currentVersion: '1.19.2-tailscale.6',
+      );
+      addTearDown(() {
+        defaultContainer.dispose(updateProvider);
+        defaultContainer.dispose(updateSettingsProvider);
+      });
+
+      expect(
+        await defaultContainer.notifier(updateProvider).cleanupPendingInstallerIfInstalled(retryDelay: Duration.zero, maxAttempts: 1),
+        isTrue,
+      );
+      expect(defaultInstaller.existsSync(), isFalse);
+      expect(defaultVersionDir.existsSync(), isFalse);
+      expect(defaultStorage.pendingCleanup, isNull);
     });
   });
 

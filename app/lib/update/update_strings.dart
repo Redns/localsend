@@ -16,6 +16,12 @@ class UpdateStrings {
   final String autoCheckDescription;
   final String autoDownload;
   final String autoDownloadDescription;
+  final String downloadPathLabel;
+  final String downloadPathDefault;
+  final String choosePathButton;
+  final String resetPathTooltip;
+  final String autoDeleteInstaller;
+  final String autoDeleteInstallerDescription;
   final String sourceLabel;
   final String sourceGithub;
   final String sourceGithubMirror;
@@ -64,6 +70,12 @@ class UpdateStrings {
     required this.autoCheckDescription,
     required this.autoDownload,
     required this.autoDownloadDescription,
+    required this.downloadPathLabel,
+    required this.downloadPathDefault,
+    required this.choosePathButton,
+    required this.resetPathTooltip,
+    required this.autoDeleteInstaller,
+    required this.autoDeleteInstallerDescription,
     required this.sourceLabel,
     required this.sourceGithub,
     required this.sourceGithubMirror,
@@ -140,6 +152,12 @@ class UpdateStrings {
     autoCheckDescription: '启动时自动检测是否有新版本',
     autoDownload: '自动下载安装包',
     autoDownloadDescription: '检测到新版本后自动在后台下载安装包',
+    downloadPathLabel: '安装包下载路径',
+    downloadPathDefault: '默认路径',
+    choosePathButton: '选择路径',
+    resetPathTooltip: '恢复默认路径',
+    autoDeleteInstaller: '安装完成后自动删除安装包',
+    autoDeleteInstallerDescription: '更新并启动新版本后自动清理已下载的安装包',
     sourceLabel: '更新源',
     sourceGithub: 'GitHub',
     sourceGithubMirror: 'GitHub 镜像',
@@ -189,6 +207,12 @@ class UpdateStrings {
     autoCheckDescription: '啟動時自動偵測是否有新版本',
     autoDownload: '自動下載安裝包',
     autoDownloadDescription: '偵測到新版本後自動在背景下載安裝包',
+    downloadPathLabel: '安裝包下載路徑',
+    downloadPathDefault: '預設路徑',
+    choosePathButton: '選擇路徑',
+    resetPathTooltip: '恢復預設路徑',
+    autoDeleteInstaller: '安裝完成後自動刪除安裝包',
+    autoDeleteInstallerDescription: '更新並啟動新版本後自動清理已下載的安裝包',
     sourceLabel: '更新來源',
     sourceGithub: 'GitHub',
     sourceGithubMirror: 'GitHub 鏡像',
@@ -238,6 +262,12 @@ class UpdateStrings {
     autoCheckDescription: 'Check automatically on startup',
     autoDownload: 'Auto-download Installer',
     autoDownloadDescription: 'Automatically download installer when a new version is found',
+    downloadPathLabel: 'Download Path',
+    downloadPathDefault: 'Default',
+    choosePathButton: 'Choose',
+    resetPathTooltip: 'Reset to default',
+    autoDeleteInstaller: 'Delete Installer After Install',
+    autoDeleteInstallerDescription: 'Automatically remove downloaded installer once upgraded',
     sourceLabel: 'Update Source',
     sourceGithub: 'GitHub',
     sourceGithubMirror: 'GitHub Mirror',

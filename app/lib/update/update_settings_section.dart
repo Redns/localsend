@@ -1,5 +1,7 @@
 import 'dart:async';
+import 'dart:io';
 
+import 'package:file_selector/file_selector.dart' as file_selector;
 import 'package:flutter/material.dart';
 import 'package:localsend_app/config/theme.dart';
 import 'package:localsend_app/provider/settings_provider.dart';
@@ -28,6 +30,22 @@ class _UpdateSettingsSectionState extends State<UpdateSettingsSection> with Refe
   final _customUrlController = TextEditingController();
 
   bool _controllersInitialized = false;
+  String? _defaultDownloadDirectory;
+
+  @override
+  void initState() {
+    super.initState();
+    if (checkPlatformIsDesktop()) {
+      ensureRef((ref) async {
+        try {
+          final path = await ref.notifier(updateProvider).resolveDefaultDownloadDirectory();
+          if (mounted) {
+            setState(() => _defaultDownloadDirectory = path);
+          }
+        } catch (_) {}
+      });
+    }
+  }
 
   @override
   void dispose() {
@@ -131,6 +149,67 @@ class _UpdateSettingsSectionState extends State<UpdateSettingsSection> with Refe
                     value: settings.autoDownload,
                     onChanged: (enabled) {
                       unawaited(ref.notifier(updateSettingsProvider).setAutoDownload(enabled));
+                    },
+                  ),
+                if (checkPlatformIsDesktop())
+                  _UpdateEntry(
+                    label: strings.downloadPathLabel,
+                    description: settings.downloadDirectory.isNotEmpty
+                        ? settings.downloadDirectory
+                        : _defaultDownloadDirectory != null
+                        ? '${strings.downloadPathDefault}: $_defaultDownloadDirectory'
+                        : strings.downloadPathDefault,
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: TextButton(
+                            style: TextButton.styleFrom(
+                              backgroundColor: theme.inputDecorationTheme.fillColor,
+                              shape: RoundedRectangleBorder(borderRadius: borderRadius),
+                              foregroundColor: theme.colorScheme.onSurface,
+                            ),
+                            onPressed: () async {
+                              final currentDir = settings.downloadDirectory.isNotEmpty ? settings.downloadDirectory : _defaultDownloadDirectory;
+                              final initialDirectory = (currentDir != null && Directory(currentDir).existsSync()) ? currentDir : null;
+                              final selected = await file_selector.getDirectoryPath(initialDirectory: initialDirectory);
+                              if (selected != null && selected.trim().isNotEmpty) {
+                                await ref.notifier(updateSettingsProvider).setDownloadDirectory(selected);
+                              }
+                            },
+                            child: Padding(
+                              padding: const EdgeInsets.symmetric(vertical: 5),
+                              child: Text(
+                                strings.choosePathButton,
+                                style: theme.textTheme.titleMedium,
+                                textAlign: TextAlign.center,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ),
+                          ),
+                        ),
+                        if (settings.downloadDirectory.isNotEmpty) ...[
+                          const SizedBox(width: 4),
+                          Tooltip(
+                            message: strings.resetPathTooltip,
+                            child: IconButton(
+                              onPressed: () {
+                                unawaited(ref.notifier(updateSettingsProvider).setDownloadDirectory(''));
+                              },
+                              visualDensity: VisualDensity.compact,
+                              icon: const Icon(Icons.restart_alt_rounded, size: 20),
+                            ),
+                          ),
+                        ],
+                      ],
+                    ),
+                  ),
+                if (!checkPlatform([TargetPlatform.iOS]))
+                  _UpdateBooleanEntry(
+                    label: strings.autoDeleteInstaller,
+                    description: strings.autoDeleteInstallerDescription,
+                    value: settings.autoDeleteInstaller,
+                    onChanged: (enabled) {
+                      unawaited(ref.notifier(updateSettingsProvider).setAutoDeleteInstaller(enabled));
                     },
                   ),
                 _UpdateSourceSelector(

@@ -11,6 +11,10 @@ const _updateGithubMirrorUrlKey = 'ls_update_github_mirror_url';
 const _updateCustomManifestUrlKey = 'ls_update_custom_manifest_url';
 const _updateAutoCheckKey = 'ls_update_auto_check';
 const _updateAutoDownloadKey = 'ls_update_auto_download';
+const _updateDownloadDirectoryKey = 'ls_update_download_directory';
+const _updateAutoDeleteInstallerKey = 'ls_update_auto_delete_installer';
+const _updatePendingCleanupPathKey = 'ls_update_pending_cleanup_path';
+const _updatePendingCleanupVersionKey = 'ls_update_pending_cleanup_version';
 
 /// Pluggable storage interface for auto-update preferences.
 ///
@@ -30,6 +34,14 @@ abstract interface class UpdateSettingsStorage {
   Future<void> setAutoCheck(bool enabled);
 
   Future<void> setAutoDownload(bool enabled);
+
+  Future<void> setDownloadDirectory(String directory);
+
+  Future<void> setAutoDeleteInstaller(bool enabled);
+
+  Future<PendingInstallerCleanup?> loadPendingCleanup();
+
+  Future<void> setPendingCleanup(PendingInstallerCleanup? cleanup);
 }
 
 class SharedPreferencesUpdateSettingsStorage implements UpdateSettingsStorage {
@@ -51,6 +63,8 @@ class SharedPreferencesUpdateSettingsStorage implements UpdateSettingsStorage {
     final customManifestUrl = prefs.getString(_updateCustomManifestUrlKey) ?? '';
     final autoCheck = prefs.getBool(_updateAutoCheckKey) ?? false;
     final autoDownload = prefs.getBool(_updateAutoDownloadKey) ?? false;
+    final downloadDirectory = prefs.getString(_updateDownloadDirectoryKey) ?? '';
+    final autoDeleteInstaller = prefs.getBool(_updateAutoDeleteInstallerKey) ?? false;
 
     return UpdateSettingsState(
       sourceType: sourceType,
@@ -59,6 +73,8 @@ class SharedPreferencesUpdateSettingsStorage implements UpdateSettingsStorage {
       customManifestUrl: customManifestUrl,
       autoCheck: autoCheck,
       autoDownload: autoDownload,
+      downloadDirectory: downloadDirectory,
+      autoDeleteInstaller: autoDeleteInstaller,
       loaded: true,
     );
   }
@@ -112,6 +128,49 @@ class SharedPreferencesUpdateSettingsStorage implements UpdateSettingsStorage {
   Future<void> setAutoDownload(bool enabled) async {
     final prefs = await _getPrefs();
     await prefs.setBool(_updateAutoDownloadKey, enabled);
+  }
+
+  @override
+  Future<void> setDownloadDirectory(String directory) async {
+    final prefs = await _getPrefs();
+    final trimmed = directory.trim();
+    if (trimmed.isEmpty) {
+      await prefs.remove(_updateDownloadDirectoryKey);
+    } else {
+      await prefs.setString(_updateDownloadDirectoryKey, trimmed);
+    }
+  }
+
+  @override
+  Future<void> setAutoDeleteInstaller(bool enabled) async {
+    final prefs = await _getPrefs();
+    await prefs.setBool(_updateAutoDeleteInstallerKey, enabled);
+  }
+
+  @override
+  Future<PendingInstallerCleanup?> loadPendingCleanup() async {
+    final prefs = await _getPrefs();
+    final filePath = prefs.getString(_updatePendingCleanupPathKey)?.trim() ?? '';
+    final targetVersion = prefs.getString(_updatePendingCleanupVersionKey)?.trim() ?? '';
+    if (filePath.isEmpty || targetVersion.isEmpty) {
+      return null;
+    }
+    return PendingInstallerCleanup(
+      filePath: filePath,
+      targetVersion: targetVersion,
+    );
+  }
+
+  @override
+  Future<void> setPendingCleanup(PendingInstallerCleanup? cleanup) async {
+    final prefs = await _getPrefs();
+    if (cleanup == null || cleanup.filePath.trim().isEmpty || cleanup.targetVersion.trim().isEmpty) {
+      await prefs.remove(_updatePendingCleanupPathKey);
+      await prefs.remove(_updatePendingCleanupVersionKey);
+    } else {
+      await prefs.setString(_updatePendingCleanupPathKey, cleanup.filePath.trim());
+      await prefs.setString(_updatePendingCleanupVersionKey, cleanup.targetVersion.trim());
+    }
   }
 }
 
@@ -230,6 +289,37 @@ class UpdateSettingsService extends PureNotifier<UpdateSettingsState> {
     }
     await Future<void>.delayed(Duration.zero);
     await _storage.setAutoDownload(enabled);
+  }
+
+  Future<void> setDownloadDirectory(String directory) async {
+    final trimmed = directory.trim();
+    if (state.downloadDirectory == trimmed && state.loaded) {
+      return;
+    }
+    if (!_disposed) {
+      state = state.copyWith(downloadDirectory: trimmed, loaded: true);
+    }
+    await Future<void>.delayed(Duration.zero);
+    await _storage.setDownloadDirectory(trimmed);
+  }
+
+  Future<void> setAutoDeleteInstaller(bool enabled) async {
+    if (state.autoDeleteInstaller == enabled && state.loaded) {
+      return;
+    }
+    if (!_disposed) {
+      state = state.copyWith(autoDeleteInstaller: enabled, loaded: true);
+    }
+    await Future<void>.delayed(Duration.zero);
+    await _storage.setAutoDeleteInstaller(enabled);
+  }
+
+  Future<PendingInstallerCleanup?> loadPendingCleanup() {
+    return _storage.loadPendingCleanup();
+  }
+
+  Future<void> setPendingCleanup(PendingInstallerCleanup? cleanup) {
+    return _storage.setPendingCleanup(cleanup);
   }
 
   void _scheduleTextPersist() {

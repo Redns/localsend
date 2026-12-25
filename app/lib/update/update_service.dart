@@ -75,11 +75,15 @@ class UpdateService extends Notifier<UpdateRuntimeState> {
     super.dispose();
   }
 
-  /// Runs once on app startup when the user enabled automatic update checks.
+  /// Runs startup update housekeeping:
+  /// 1. Cleans up a previously downloaded installer if the target version is now
+  ///    running and [UpdateSettingsState.autoDeleteInstaller] is enabled.
+  /// 2. Checks for new updates when [UpdateSettingsState.autoCheck] is enabled.
   Future<void> runStartupAutoCheck({
     void Function(UpdateRuntimeState state)? onUpdateFound,
   }) async {
     final settings = await ref.notifier(updateSettingsProvider).ensureLoaded();
+    unawaited(cleanupPendingInstallerIfInstalled());
     if (!settings.autoCheck) {
       return;
     }
@@ -88,6 +92,64 @@ class UpdateService extends Notifier<UpdateRuntimeState> {
       autoDownloadOverride: settings.autoDownload,
       onUpdateFound: onUpdateFound,
     );
+  }
+
+  /// Deletes the previously downloaded installer when the running version has
+  /// reached or surpassed the installer's version and auto-delete is enabled.
+  ///
+  /// Retries briefly on [FileSystemException] because Windows Inno Setup launches
+  /// the newly installed app just before the installer executable finishes exiting.
+  Future<bool> cleanupPendingInstallerIfInstalled({
+    Duration retryDelay = const Duration(seconds: 1),
+    int maxAttempts = 10,
+  }) async {
+    try {
+      final settingsService = ref.notifier(updateSettingsProvider);
+      final settings = await settingsService.ensureLoaded();
+      final pending = await settingsService.loadPendingCleanup();
+      if (pending == null) {
+        return false;
+      }
+
+      final currentVersion = await _resolveCurrentVersion();
+      if (compareAppVersions(currentVersion, pending.targetVersion) < 0) {
+        // Installation has not completed yet; keep the installer on disk.
+        return false;
+      }
+
+      if (!settings.autoDeleteInstaller) {
+        // User chose to keep installers; clear stale tracking so enabling the
+        // setting later does not unexpectedly remove older packages.
+        await settingsService.setPendingCleanup(null);
+        return false;
+      }
+
+      final file = File(pending.filePath);
+      final attempts = maxAttempts < 1 ? 1 : maxAttempts;
+      for (int attempt = 0; attempt < attempts; attempt++) {
+        if (!await file.exists()) {
+          await settingsService.setPendingCleanup(null);
+          return true;
+        }
+        try {
+          await file.delete();
+          await _pruneEmptyDefaultVersionDir(file.parent, pending.targetVersion);
+          await settingsService.setPendingCleanup(null);
+          _logger.info('Deleted installed update package: ${pending.filePath}');
+          return true;
+        } on FileSystemException catch (e) {
+          if (attempt < attempts - 1) {
+            await Future<void>.delayed(retryDelay);
+          } else {
+            _logger.warning('Could not delete installed update package ${pending.filePath}: $e');
+          }
+        }
+      }
+      return false;
+    } catch (e, st) {
+      _logger.warning('Post-install cleanup failed: $e', e, st);
+      return false;
+    }
   }
 
   /// Checks the configured update source for a newer Tailscale-suffixed release.
@@ -143,7 +205,7 @@ class UpdateService extends Notifier<UpdateRuntimeState> {
 
       String? existingPath;
       if (matchedAsset != null) {
-        existingPath = await _findVerifiedLocalInstaller(release.version, matchedAsset);
+        existingPath = await _findVerifiedLocalInstaller(release.version, matchedAsset, settings);
       }
 
       if (!_disposed) {
@@ -197,8 +259,10 @@ class UpdateService extends Notifier<UpdateRuntimeState> {
       return state;
     }
 
-    final existingPath = await _findVerifiedLocalInstaller(release.version, asset);
+    final settings = await ref.notifier(updateSettingsProvider).ensureLoaded();
+    final existingPath = await _findVerifiedLocalInstaller(release.version, asset, settings);
     if (existingPath != null) {
+      await _recordPendingCleanup(existingPath, release.version);
       if (!_disposed) {
         state = state.copyWith(
           status: UpdateStatus.downloaded,
@@ -225,7 +289,7 @@ class UpdateService extends Notifier<UpdateRuntimeState> {
     }
 
     try {
-      final targetPath = await _resolveInstallerPath(release.version, asset.name);
+      final targetPath = await _resolveInstallerPath(release.version, asset.name, settings);
       final result = await _httpClient.downloadFile(
         asset.downloadUrl,
         destinationPath: targetPath,
@@ -250,6 +314,8 @@ class UpdateService extends Notifier<UpdateRuntimeState> {
           );
         },
       );
+
+      await _recordPendingCleanup(result.filePath, release.version);
 
       if (!_disposed) {
         state = state.copyWith(
@@ -312,6 +378,11 @@ class UpdateService extends Notifier<UpdateRuntimeState> {
       return;
     }
 
+    final version = state.latestRelease?.version;
+    if (version != null && version.isNotEmpty) {
+      await _recordPendingCleanup(filePath, version);
+    }
+
     final lower = filePath.toLowerCase();
     if (defaultTargetPlatform == TargetPlatform.android && lower.endsWith('.apk')) {
       if (context.mounted) {
@@ -364,10 +435,20 @@ class UpdateService extends Notifier<UpdateRuntimeState> {
     if (filePath == null || filePath.isEmpty) {
       return;
     }
+    final version = state.latestRelease?.version;
+    if (version != null && version.isNotEmpty) {
+      await _recordPendingCleanup(filePath, version);
+    }
     await openFolder(
       folderPath: p.dirname(filePath),
       fileName: p.basename(filePath),
     );
+  }
+
+  /// Resolves the platform default directory used when no custom download path is set.
+  Future<String> resolveDefaultDownloadDirectory() async {
+    final dir = await _resolveDefaultDownloadRoot();
+    return dir.path;
   }
 
   /// Opens the release page in the system browser if available.
@@ -461,14 +542,25 @@ class UpdateService extends Notifier<UpdateRuntimeState> {
     );
   }
 
-  Future<String> _resolveInstallerPath(String version, String rawAssetName) async {
-    final root = await _resolveDownloadRoot();
-    final safeVersion = _sanitizePathSegment(version, fallback: 'latest');
+  Future<String> _resolveInstallerPath(
+    String version,
+    String rawAssetName,
+    UpdateSettingsState settings,
+  ) async {
     final safeFileName = _sanitizePathSegment(p.basename(rawAssetName), fallback: 'localsend-update');
+    final customDir = settings.downloadDirectory.trim();
+    if (customDir.isNotEmpty) {
+      final dir = Directory(customDir);
+      await dir.create(recursive: true);
+      return p.join(dir.path, safeFileName);
+    }
+
+    final root = await _resolveDefaultDownloadRoot();
+    final safeVersion = _sanitizePathSegment(version, fallback: 'latest');
     return p.join(root.path, safeVersion, safeFileName);
   }
 
-  Future<Directory> _resolveDownloadRoot() async {
+  Future<Directory> _resolveDefaultDownloadRoot() async {
     final override = _downloadRootResolver;
     if (override != null) {
       final dir = await override();
@@ -497,9 +589,45 @@ class UpdateService extends Notifier<UpdateRuntimeState> {
     }
   }
 
-  Future<String?> _findVerifiedLocalInstaller(String version, UpdateAsset asset) async {
+  Future<void> _recordPendingCleanup(String filePath, String version) async {
     try {
-      final path = await _resolveInstallerPath(version, asset.name);
+      await ref
+          .notifier(updateSettingsProvider)
+          .setPendingCleanup(
+            PendingInstallerCleanup(
+              filePath: filePath,
+              targetVersion: version,
+            ),
+          );
+    } catch (e) {
+      _logger.fine('Could not persist pending installer cleanup: $e');
+    }
+  }
+
+  Future<void> _pruneEmptyDefaultVersionDir(Directory dir, String targetVersion) async {
+    try {
+      final defaultRoot = await _resolveDefaultDownloadRoot();
+      final safeVersion = _sanitizePathSegment(targetVersion, fallback: 'latest');
+      final expectedVersionDir = p.canonicalize(p.join(defaultRoot.path, safeVersion));
+      final actualDir = p.canonicalize(dir.path);
+      if (actualDir != expectedVersionDir) {
+        return;
+      }
+      if (await dir.exists() && await dir.list().isEmpty) {
+        await dir.delete();
+      }
+    } catch (_) {
+      // Never fail cleanup if pruning the optional version folder fails.
+    }
+  }
+
+  Future<String?> _findVerifiedLocalInstaller(
+    String version,
+    UpdateAsset asset,
+    UpdateSettingsState settings,
+  ) async {
+    try {
+      final path = await _resolveInstallerPath(version, asset.name, settings);
       final file = File(path);
       if (!await file.exists()) {
         return null;

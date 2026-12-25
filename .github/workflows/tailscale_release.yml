@@ -7,9 +7,9 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: "Release tag (e.g. v1.19.2-tailscale.5)"
+        description: "Release tag (e.g. v1.19.2-tailscale.6)"
         required: true
-        default: "v1.19.2-tailscale.5"
+        default: "v1.19.2-tailscale.6"
       publish_run_id:
         description: "Optional: publish existing artifacts from a previous workflow run ID without rebuilding"
         required: false
@@ -323,24 +323,26 @@ jobs:
           APP_VERSION: ${{ needs.meta.outputs.app_version }}
           REPO: ${{ github.repository }}
         run: |
-          cat <<'EOF' > release-notes.md
+          cat <<EOF > release-notes.md
           ## LocalSend + Tailscale Discovery
 
-          基于上游 LocalSend `v1.19.2`。
+          基于上游 LocalSend \`v1.19.2\`。
 
           ### 新增
-          - **更新弹窗与分版块日志**：手动或自动检测到新版本时自动弹窗展示最新版本号（如 `v1.19.2-tailscale.5`）及带图标分类的更新内容。
+          - **自定义安装包下载路径**：桌面端可在「设置 → 应用更新」中自定义安装包保存目录，并支持一键恢复默认路径。
+          - **安装完成后自动删除安装包**：升级并启动新版本后自动清理已下载的安装包（含 Windows 占用重试与空版本目录清理，未完成安装时不会误删）。
+          - **更新弹窗与分版块日志**：手动或自动检测到新版本时自动弹窗展示最新版本号（\`${TAG}\`）及带图标分类的更新内容。
           - **多源自动更新**：支持 GitHub、GitHub 镜像及自建 Cloudflare R2 / Worker 更新源，支持自动检测、后台下载安装包与 SHA-256 校验。
-          - **Tailscale 跨网发现**：桌面端支持本机 CLI 零配置发现，移动端支持 OAuth Client Credentials，严格保持 `LAN > Tailscale` 局域网优先策略。
+          - **Tailscale 跨网发现**：桌面端支持本机 CLI 零配置发现，移动端支持 OAuth Client Credentials，严格保持 \`LAN > Tailscale\` 局域网优先策略。
 
           ### 更改
-          - **安装包版本号命名**：全平台安装包文件名均携带完整 `tailscale` 后缀（如 `LocalSend-1.19.2-tailscale.5-windows-x86-64.exe`），避免与不同版本重名。
+          - **安装包版本号命名**：全平台安装包文件名均携带完整 \`tailscale\` 后缀（如 \`LocalSend-${APP_VERSION}-windows-x86-64.exe\`），避免与不同版本重名。
           - **更新源切换交互优化**：将设置页更新源改为无弹窗内联分段切换并优化配置落盘，消除下拉卡顿。
-          - **仓库与下载链接**：更新 README 与应用「关于」页中的项目及发布页链接指向 `Redns/localsend`。
+          - **仓库与下载链接**：更新 README 与应用「关于」页中的项目及发布页链接指向 \`Redns/localsend\`。
 
           ### 修复
-          - **Windows 安装覆盖卡住**：安装器在覆盖前自动退出后台托盘中的 `localsend_app.exe`，同时在 Win32 层响应 `WM_ENDSESSION` 并在应用内点击安装更新时主动退出托盘。
-          - **GitHub 检查更新 403**：优先拉取 `latest.json` 规避匿名 API 限流，并在代理受限/403 时自动尝试直连回退。
+          - **Windows 安装覆盖卡住**：安装器在覆盖前自动退出后台托盘中的 \`localsend_app.exe\`，同时在 Win32 层响应 \`WM_ENDSESSION\` 并在应用内点击安装更新时主动退出托盘。
+          - **GitHub 检查更新 403**：优先拉取 \`latest.json\` 规避匿名 API 限流，并在代理受限/403 时自动尝试直连回退。
 
           > 说明：本分支的 Windows、macOS 与 Android 安装包均为未签名 / 自签名构建。
           EOF

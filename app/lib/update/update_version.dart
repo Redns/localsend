@@ -2,7 +2,7 @@ const String _envAppVersion = String.fromEnvironment('LOCALSEND_APP_VERSION');
 
 /// Default fork suffix applied when the binary was built without
 /// `--dart-define=LOCALSEND_APP_VERSION=...`.
-const String defaultTailscaleVersionSuffix = 'tailscale.5';
+const String defaultTailscaleVersionSuffix = 'tailscale.6';
 
 /// Normalizes a version/tag string by trimming whitespace, removing a leading
 /// `v`/`V`, and stripping any `+build` metadata suffix.
