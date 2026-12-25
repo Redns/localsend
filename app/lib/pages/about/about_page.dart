@@ -143,9 +143,21 @@ class AboutPage extends StatelessWidget {
               ),
               TextButton(
                 onPressed: () async {
+                  await launchUrl(Uri.parse('https://github.com/Redns/localsend'), mode: LaunchMode.externalApplication);
+                },
+                child: const Text('Source Code (GitHub - Tailscale Fork)'),
+              ),
+              TextButton(
+                onPressed: () async {
+                  await launchUrl(Uri.parse('https://github.com/Redns/localsend/releases/latest'), mode: LaunchMode.externalApplication);
+                },
+                child: const Text('Releases (GitHub)'),
+              ),
+              TextButton(
+                onPressed: () async {
                   await launchUrl(Uri.parse('https://github.com/localsend/localsend'), mode: LaunchMode.externalApplication);
                 },
-                child: const Text('Source Code (Github)'),
+                child: const Text('Upstream Source Code (GitHub)'),
               ),
               TextButton(
                 onPressed: () async {

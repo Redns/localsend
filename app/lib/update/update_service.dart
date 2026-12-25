@@ -13,10 +13,13 @@ import 'package:localsend_app/update/update_settings_provider.dart';
 import 'package:localsend_app/update/update_source_resolver.dart';
 import 'package:localsend_app/update/update_version.dart';
 import 'package:localsend_app/util/native/directories.dart';
+import 'package:localsend_app/util/native/exit_helper.dart';
 import 'package:localsend_app/util/native/open_file.dart';
 import 'package:localsend_app/util/native/open_folder.dart';
+import 'package:localsend_app/util/native/tray_helper.dart';
 import 'package:localsend_isolates/model/file_type.dart';
 import 'package:logging/logging.dart';
+import 'package:open_file/open_file.dart';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 import 'package:refena_flutter/refena_flutter.dart';
@@ -73,7 +76,9 @@ class UpdateService extends Notifier<UpdateRuntimeState> {
   }
 
   /// Runs once on app startup when the user enabled automatic update checks.
-  Future<void> runStartupAutoCheck() async {
+  Future<void> runStartupAutoCheck({
+    void Function(UpdateRuntimeState state)? onUpdateFound,
+  }) async {
     final settings = await ref.notifier(updateSettingsProvider).ensureLoaded();
     if (!settings.autoCheck) {
       return;
@@ -81,6 +86,7 @@ class UpdateService extends Notifier<UpdateRuntimeState> {
     await checkForUpdates(
       manual: false,
       autoDownloadOverride: settings.autoDownload,
+      onUpdateFound: onUpdateFound,
     );
   }
 
@@ -91,6 +97,7 @@ class UpdateService extends Notifier<UpdateRuntimeState> {
   Future<UpdateRuntimeState> checkForUpdates({
     bool manual = true,
     bool? autoDownloadOverride,
+    void Function(UpdateRuntimeState state)? onUpdateFound,
   }) async {
     if (_checkingInFlight || state.status == UpdateStatus.downloading) {
       return state;
@@ -152,6 +159,7 @@ class UpdateService extends Notifier<UpdateRuntimeState> {
           lastCheckedAt: checkedAt,
           bannerDismissed: false,
         );
+        onUpdateFound?.call(state);
       }
 
       if (existingPath == null && shouldAutoDownload && matchedAsset != null) {
@@ -330,6 +338,18 @@ class UpdateService extends Notifier<UpdateRuntimeState> {
         folderPath: p.dirname(filePath),
         fileName: p.basename(filePath),
       );
+      return;
+    }
+
+    if (defaultTargetPlatform == TargetPlatform.windows && lower.endsWith('.exe')) {
+      final result = await OpenFile.open(filePath);
+      if (result.type == ResultType.done) {
+        // Exit immediately so the installer does not collide with a tray-minimized instance.
+        await destroyTray();
+        await exitApp();
+      } else if (context.mounted) {
+        await openFile(context, FileType.other, filePath);
+      }
       return;
     }
 

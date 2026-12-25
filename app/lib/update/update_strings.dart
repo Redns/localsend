@@ -1,5 +1,6 @@
 import 'package:localsend_app/gen/strings.g.dart';
 import 'package:localsend_app/update/update_models.dart';
+import 'package:localsend_app/update/update_notes_parser.dart';
 
 /// Localized UI strings for the auto-update module (`zh-CN`, `zh-HK`/`zh-TW`, `en`).
 ///
@@ -46,6 +47,12 @@ class UpdateStrings {
   final String Function(String version) bannerAvailable;
   final String Function(String percent) bannerDownloading;
   final String Function(String version) bannerReady;
+  final String categoryAdded;
+  final String categoryChanged;
+  final String categoryFixed;
+  final String categoryRemoved;
+  final String categorySecurity;
+  final String categoryOther;
 
   const UpdateStrings({
     required this.sectionTitle,
@@ -88,7 +95,24 @@ class UpdateStrings {
     required this.bannerAvailable,
     required this.bannerDownloading,
     required this.bannerReady,
+    required this.categoryAdded,
+    required this.categoryChanged,
+    required this.categoryFixed,
+    required this.categoryRemoved,
+    required this.categorySecurity,
+    required this.categoryOther,
   });
+
+  String categoryTitle(UpdateNoteCategory category) {
+    return switch (category) {
+      UpdateNoteCategory.added => categoryAdded,
+      UpdateNoteCategory.changed => categoryChanged,
+      UpdateNoteCategory.fixed => categoryFixed,
+      UpdateNoteCategory.removed => categoryRemoved,
+      UpdateNoteCategory.security => categorySecurity,
+      UpdateNoteCategory.other => categoryOther,
+    };
+  }
 
   String sourceName(UpdateSourceType type) {
     return switch (type) {
@@ -147,6 +171,12 @@ class UpdateStrings {
     bannerAvailable: (version) => '新版本 $version',
     bannerDownloading: (percent) => '正在下载更新 $percent',
     bannerReady: (version) => '更新就绪 $version',
+    categoryAdded: '新增',
+    categoryChanged: '更改',
+    categoryFixed: '修复',
+    categoryRemoved: '移除',
+    categorySecurity: '安全',
+    categoryOther: '更新说明',
   );
 
   static final _zhTw = UpdateStrings(
@@ -190,6 +220,12 @@ class UpdateStrings {
     bannerAvailable: (version) => '新版本 $version',
     bannerDownloading: (percent) => '正在下載更新 $percent',
     bannerReady: (version) => '更新就緒 $version',
+    categoryAdded: '新增',
+    categoryChanged: '變更',
+    categoryFixed: '修復',
+    categoryRemoved: '移除',
+    categorySecurity: '安全',
+    categoryOther: '更新說明',
   );
 
   static final _en = UpdateStrings(
@@ -233,6 +269,12 @@ class UpdateStrings {
     bannerAvailable: (version) => 'Update $version',
     bannerDownloading: (percent) => 'Downloading $percent',
     bannerReady: (version) => 'Ready $version',
+    categoryAdded: 'Added',
+    categoryChanged: 'Changed',
+    categoryFixed: 'Fixed',
+    categoryRemoved: 'Removed',
+    categorySecurity: 'Security',
+    categoryOther: 'Notes',
   );
 }
 

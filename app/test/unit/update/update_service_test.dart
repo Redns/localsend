@@ -254,7 +254,14 @@ void main() {
         container.dispose(updateSettingsProvider);
       });
 
-      await container.notifier(updateProvider).runStartupAutoCheck();
+      UpdateRuntimeState? notifiedState;
+      await container
+          .notifier(updateProvider)
+          .runStartupAutoCheck(
+            onUpdateFound: (s) => notifiedState = s,
+          );
+      expect(notifiedState, isNotNull);
+      expect(notifiedState?.latestRelease?.version, '1.19.2-tailscale.3');
       final state = container.read(updateProvider);
       expect(state.status, UpdateStatus.downloaded);
       expect(state.downloadedFilePath, isNotNull);

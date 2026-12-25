@@ -3,8 +3,8 @@
 [![CI status][ci-badge]][ci-workflow]
 [![Packaging status][packaging-badge]][packaging-link]
 
-[ci-badge]: https://github.com/localsend/localsend/actions/workflows/ci.yml/badge.svg
-[ci-workflow]: https://github.com/localsend/localsend/actions/workflows/ci.yml
+[ci-badge]: https://github.com/Redns/localsend/actions/workflows/ci.yml/badge.svg
+[ci-workflow]: https://github.com/Redns/localsend/actions/workflows/ci.yml
 [packaging-badge]: https://repology.org/badge/tiny-repos/localsend.svg
 [packaging-link]: https://repology.org/project/localsend/versions
 
@@ -14,7 +14,7 @@
 
 [homepage]: https://localsend.org
 [discord]: https://discord.gg/GSRWmQNP87
-[github]: https://github.com/localsend/localsend
+[github]: https://github.com/Redns/localsend
 [codeberg]: https://codeberg.org/localsend/localsend
 
 LocalSend is a free, open-source app that allows you to securely share files and messages with nearby devices over your local network without needing an internet connection.
@@ -60,7 +60,7 @@ Supported by TestMu AI
 
 [![Packaging status](https://repology.org/badge/tiny-repos/localsend.svg)](https://repology.org/project/localsend/versions)
 
-It is recommended to download the app either from an app store or from a package manager because the app does not have an auto-update.
+Download the Tailscale fork builds directly from [GitHub Releases][latest] (built-in auto-update is supported under **Settings → Updates**). Upstream LocalSend is also available via app stores and package managers:
 
 | Windows                 | macOS                   | Linux              | Android        | iOS           | Fire OS    |
 |-------------------------|-------------------------|--------------------|----------------|---------------|------------|
@@ -87,8 +87,8 @@ Read more about [distribution channels][].
 [nixpkgs]: https://search.nixos.org/packages?show=localsend
 [snap]: https://snapcraft.io/localsend
 [aur]: https://aur.archlinux.org/packages/localsend-bin
-[latest]: https://github.com/localsend/localsend/releases/latest
-[distribution channels]: https://github.com/localsend/localsend/blob/main/CONTRIBUTING.md#distribution
+[latest]: https://github.com/Redns/localsend/releases/latest
+[distribution channels]: https://github.com/Redns/localsend/blob/main/CONTRIBUTING.md#distribution
 
 **Compatibility**
 
@@ -212,7 +212,7 @@ To compile LocalSend from the source code, follow these steps:
 
 The LocalSend CLI is a terminal client built on LocalSend Protocol v2.
 
-Linux CLI archives on the [releases page](https://github.com/localsend/localsend/releases) are available for x86-64 and ARM64. Use the `-musl.tar.gz` archives for Alpine Linux (static musl binaries); the other Linux CLI archives use glibc.
+Linux CLI archives on the [releases page](https://github.com/Redns/localsend/releases) are available for x86-64 and ARM64. Use the `-musl.tar.gz` archives for Alpine Linux (static musl binaries); the other Linux CLI archives use glibc.
 
 On macOS and Linux, install the CLI with [Homebrew](https://brew.sh):
 
@@ -273,7 +273,7 @@ We welcome contributions from anyone interested in helping improve LocalSend. If
 
 You can help translate LocalSend into other languages by forking this repository and opening a pull request.
 
-The translations are located in the [app/assets/i18n](https://github.com/localsend/localsend/tree/main/app/assets/i18n) directory. Edit the `_missing_translations_<locale>.json` or `<locale>.json` file to add or update translations.
+The translations are located in the [app/assets/i18n](https://github.com/Redns/localsend/tree/main/app/assets/i18n) directory. Edit the `_missing_translations_<locale>.json` or `<locale>.json` file to add or update translations.
 
 **_Take note:_ Fields decorated with `@` are not meant to be translated; they are not used in the app in any way, being merely informative text about the file or to give context to the translator.**
 
@@ -282,7 +282,7 @@ The translations are located in the [app/assets/i18n](https://github.com/localse
 - **Bug Fixes:** If you find a bug, please create a pull request with a clear description of the issue and how to fix it.
 - **Improvements:** Have an idea for how to improve LocalSend? Please create an issue first to discuss why the improvement is needed.
 
-For more information, see the [contributing guide](https://github.com/localsend/localsend/blob/main/CONTRIBUTING.md).
+For more information, see the [contributing guide](https://github.com/Redns/localsend/blob/main/CONTRIBUTING.md).
 
 ## Troubleshooting
 

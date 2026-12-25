@@ -14,7 +14,8 @@
 #define MyAppName "LocalSend"
 #define MyAppVersion "1.19.2"
 #define MyAppPublisher "Tien Nam Do"
-#define MyAppURL "https://localsend.org"
+#define MyAppURL "https://github.com/Redns/localsend"
+#define MyAppReleasesURL "https://github.com/Redns/localsend/releases"
 #define MyAppExeName "localsend_app.exe"
 #define MyAppMsixHelper "localsend_msix_helper.msix"
 
@@ -28,7 +29,8 @@ AppVersion={#MyAppVersion}
 AppPublisher={#MyAppPublisher}
 AppPublisherURL={#MyAppURL}
 AppSupportURL={#MyAppURL}
-AppUpdatesURL={#MyAppURL}
+AppUpdatesURL={#MyAppReleasesURL}
+CloseApplications=force
 DefaultDirName={autopf}\{#MyAppName}
 DisableProgramGroupPage=yes
 ; Uncomment the following line to run in non administrative install mode (install for current user only.)
@@ -129,6 +131,29 @@ const
 function IsAppExe(Path: String): Boolean;
 begin
   Result := CompareText(Path, ExpandConstant('{app}\{#MyAppExeName}')) = 0;
+end;
+
+// LocalSend intercepts WM_CLOSE when "minimize to tray" is enabled, so Restart Manager's
+// gentle close only hides the window to the tray and leaves localsend_app.exe locking {app}.
+// Terminate any instance running from the target installation directory before extracting files.
+function PrepareToInstall(var NeedsRestart: Boolean): String;
+var
+  AppDir: String;
+  PowerShellArgs: String;
+  ResultCode: Integer;
+begin
+  Result := '';
+  AppDir := ExpandConstant('{app}');
+  if FileExists(AddBackslash(AppDir) + '{#MyAppExeName}') then
+  begin
+    PowerShellArgs :=
+      '-NoProfile -ExecutionPolicy Bypass -Command ' +
+      '"$exe = Join-Path $PWD.Path ''{#MyAppExeName}''; ' +
+      'Get-Process localsend_app -ErrorAction SilentlyContinue | ' +
+      'Where-Object Path -eq $exe | ' +
+      'ForEach-Object { $_.Kill(); $_.WaitForExit(10000) }"';
+    Exec('powershell.exe', PowerShellArgs, AppDir, SW_HIDE, ewWaitUntilTerminated, ResultCode);
+  end;
 end;
 
 // The exe of a command line like "C:\Program Files\LocalSend\localsend_app.exe" --hidden

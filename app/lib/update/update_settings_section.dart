@@ -90,7 +90,10 @@ class _UpdateSettingsSectionState extends State<UpdateSettingsSection> with Refe
                     onPressed: (isChecking || isDownloading)
                         ? null
                         : () async {
-                            await ref.notifier(updateProvider).checkForUpdates(manual: true);
+                            final result = await ref.notifier(updateProvider).checkForUpdates(manual: true);
+                            if (result.hasUpdate && context.mounted) {
+                              await UpdateDialog.open(context);
+                            }
                           },
                     child: Padding(
                       padding: const EdgeInsets.symmetric(vertical: 5),
@@ -214,6 +217,8 @@ class _UpdateStatusBox extends StatelessWidget {
 
     final isDownloading = runtime.status == UpdateStatus.downloading;
     final isDownloaded = runtime.status == UpdateStatus.downloaded;
+    final latestTag = release != null ? UpdateDialog.formatDisplayTag(release.tagName, release.version) : '';
+    final currentTag = UpdateDialog.formatDisplayTag(runtime.currentVersion, runtime.currentVersion);
 
     return Container(
       width: double.infinity,
@@ -228,10 +233,10 @@ class _UpdateStatusBox extends StatelessWidget {
         children: [
           Text(
             isDownloaded
-                ? strings.downloadedReady(release?.version ?? '')
+                ? strings.downloadedReady(latestTag)
                 : isDownloading
                 ? strings.downloading
-                : strings.updateAvailable(release?.version ?? ''),
+                : strings.updateAvailable(latestTag),
             style: theme.textTheme.titleSmall?.copyWith(
               color: theme.colorScheme.primary,
               fontWeight: FontWeight.w600,
@@ -240,7 +245,7 @@ class _UpdateStatusBox extends StatelessWidget {
           if (release != null) ...[
             const SizedBox(height: 4),
             Text(
-              strings.versionComparison(runtime.currentVersion, release.version),
+              strings.versionComparison(currentTag, latestTag),
               style: theme.textTheme.bodySmall?.copyWith(color: theme.colorScheme.onSurfaceVariant),
             ),
           ],

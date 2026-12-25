@@ -3,8 +3,8 @@
 [![CI 状态][ci-badge]][ci-workflow]
 [![Packaging status][packaging-badge]][packaging-link]
 
-[ci-badge]: https://github.com/localsend/localsend/actions/workflows/ci.yml/badge.svg
-[ci-workflow]: https://github.com/localsend/localsend/actions/workflows/ci.yml
+[ci-badge]: https://github.com/Redns/localsend/actions/workflows/ci.yml/badge.svg
+[ci-workflow]: https://github.com/Redns/localsend/actions/workflows/ci.yml
 [packaging-badge]: https://repology.org/badge/tiny-repos/localsend.svg
 [packaging-link]: https://repology.org/project/localsend/versions
 
@@ -16,7 +16,7 @@
 
 [homepage]: https://localsend.org
 [discord]: https://discord.gg/GSRWmQNP87
-[github]: https://github.com/localsend/localsend
+[github]: https://github.com/Redns/localsend
 [codeberg]: https://codeberg.org/localsend/localsend
 
 LocalSend 是一个自由、开源的应用程序，允许你在本地网络上安全地与附近设备分享文件和消息，无需互联网连接。
@@ -25,6 +25,7 @@ LocalSend 是一个自由、开源的应用程序，允许你在本地网络上�
 - [截图](#截图)
 - [下载](#下载)
 - [Tailscale 设备发现](#tailscale-设备发现)
+- [自动更新](#自动更新)
 - [工作原理](#工作原理)
 - [依赖层级](#依赖层级)
 - [开始使用](#开始使用)
@@ -52,7 +53,7 @@ LocalSend 是一个跨平台应用程序，使用 REST API 和 HTTPS 加密实�
 
 [![Packaging status](https://repology.org/badge/tiny-repos/localsend.svg)](https://repology.org/project/localsend/versions)
 
-建议从应用商店或软件包管理器下载该应用，因为该应用没有自动更新功能。
+本 Tailscale 分支版本请直接从 [GitHub Releases][latest] 下载（已内置自动更新，可在 **设置 → 应用更新** 中配置更新源与自动下载）。上游原版 LocalSend 也可通过以下应用商店或包管理器获取：
 
 | Windows                  | macOS                   | Linux              | Android        | iOS           | Fire OS    |
 |--------------------------|-------------------------|--------------------|----------------|---------------|------------|
@@ -79,8 +80,8 @@ LocalSend 是一个跨平台应用程序，使用 REST API 和 HTTPS 加密实�
 [nixpkgs]: https://search.nixos.org/packages?show=localsend
 [snap]: https://snapcraft.io/localsend
 [aur]: https://aur.archlinux.org/packages/localsend-bin
-[latest]: https://github.com/localsend/localsend/releases/latest
-[发行渠道]: https://github.com/localsend/localsend/blob/main/CONTRIBUTING.md#distribution
+[latest]: https://github.com/Redns/localsend/releases/latest
+[发行渠道]: https://github.com/Redns/localsend/blob/main/CONTRIBUTING.md#distribution
 
 **兼容性**
 
@@ -138,6 +139,16 @@ LocalSend 是一个跨平台应用程序，使用 REST API 和 HTTPS 加密实�
    * **不要勾选**任何 `Write` 权限，也不要勾选 **General** 与 **Keys** 分组下的任何权限。
 4. 创建完成后立即保存生成的 **Client ID** 和 **Client Secret**（Secret 仅显示一次）。
 5. 打开 LocalSend，进入 **设置 → 网络 → Tailscale 发现**，开启开关并填入 **OAuth Client ID** 与 **OAuth Client Secret**（**Tailnet** 留空即默认 `-`），点击 **测试连接** 确认检测到在线设备即可。
+
+## 自动更新
+
+本分支在 **设置 → 应用更新** 中内置自动更新功能，版本号使用带 `tailscale` 后缀的发行版本（如 `1.19.2-tailscale.4`）：
+
+* **手动与自动检测**：支持随时点击检查更新，也可开启 **自动检查更新** 与 **自动下载安装包**，在启动时自动检测并在后台下载匹配当前平台的安装包。
+* **自定义更新源**：
+  1. **GitHub**：默认检测 `Redns/localsend` 的 Release（可自定义 `owner/repo`），优先拉取 `latest.json` 避免 API 限流，并在代理受限时自动回退。
+  2. **GitHub 镜像**：支持前缀代理（如 `https://ghfast.top/`）或 `{url}` / `{encoded_url}` 模板，同时加速元数据与安装包下载。
+  3. **自定义 / Cloudflare R2 / Worker**：填写 `latest.json` 地址或自建 R2 / Worker 根目录即可分发更新（内置 SHA-256 校验）。
 
 ## 工作原理
 
@@ -213,7 +224,7 @@ localsend-cli send --to 192.168.27.26 report.pdf
 
 你可以帮助将此应用程序翻译成其他语言：fork 这个仓库并提交拉取请求即可。
 
-翻译在 [app/assets/i18n](https://github.com/localsend/localsend/tree/main/app/assets/i18n) 目录。编辑 `_missing_translations_<locale>.json` 或 `<locale>.json` 文件来添加或更新翻译。
+翻译在 [app/assets/i18n](https://github.com/Redns/localsend/tree/main/app/assets/i18n) 目录。编辑 `_missing_translations_<locale>.json` 或 `<locale>.json` 文件来添加或更新翻译。
 
 **_注意：_ 用 `@` 装饰的字段不是用于翻译的；它们在应用程序中没有任何用处，仅仅是关于文件的信息性文本或为翻译者提供上下文。**
 
@@ -222,7 +233,7 @@ localsend-cli send --to 192.168.27.26 report.pdf
 - **Bug 修复：** 如果发现 bug，请创建一个带有清晰描述问题及解决方法的拉取请求。
 - **改进：** 有改进 LocalSend 的想法吗？请先创建一个问题来讨论为什么需要这个改进。
 
-欲了解更多信息，请参阅[贡献指南](https://github.com/localsend/localsend/blob/main/CONTRIBUTING.md)。
+欲了解更多信息，请参阅[贡献指南](https://github.com/Redns/localsend/blob/main/CONTRIBUTING.md)。
 
 ## 故障排查
 

@@ -28,6 +28,7 @@ import 'package:localsend_app/provider/version_provider.dart';
 import 'package:localsend_app/provider/whats_new_provider.dart';
 import 'package:localsend_app/provider/window_dimensions_provider.dart';
 import 'package:localsend_app/tailscale/tailscale_discovery_service.dart';
+import 'package:localsend_app/update/update_dialog.dart';
 import 'package:localsend_app/update/update_service.dart';
 import 'package:localsend_app/util/changelog.dart';
 import 'package:localsend_app/util/i18n.dart';
@@ -341,7 +342,18 @@ Future<void> postInit(BuildContext context, Ref ref, bool appStart) async {
   await ref.read(persistenceProvider).setWhatsNew(version);
 
   if (appStart) {
-    unawaited(ref.notifier(updateProvider).runStartupAutoCheck());
+    unawaited(
+      ref
+          .notifier(updateProvider)
+          .runStartupAutoCheck(
+            onUpdateFound: (_) {
+              final navContext = Routerino.navigatorKey.currentContext;
+              if (navContext != null && navContext.mounted) {
+                unawaited(UpdateDialog.open(navContext));
+              }
+            },
+          ),
+    );
   }
 
   // [FOSS_REMOVE_START]

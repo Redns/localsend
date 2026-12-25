@@ -23,7 +23,7 @@ class UpdateBanner extends StatelessWidget {
 
     final strings = UpdateStrings.current();
     final colors = Theme.of(context).colorScheme;
-    final version = state.latestRelease!.version;
+    final version = UpdateDialog.formatDisplayTag(state.latestRelease!.tagName, state.latestRelease!.version);
 
     final String label;
     final IconData icon;
