@@ -315,6 +315,7 @@ class UpdateService extends Notifier<UpdateRuntimeState> {
         },
       );
 
+      await _ensureWindowsMediumIntegrity(result.filePath);
       await _recordPendingCleanup(result.filePath, release.version);
 
       if (!_disposed) {
@@ -413,13 +414,14 @@ class UpdateService extends Notifier<UpdateRuntimeState> {
     }
 
     if (defaultTargetPlatform == TargetPlatform.windows && lower.endsWith('.exe')) {
-      final result = await OpenFile.open(filePath);
+      final launchPath = await _prepareWindowsExecutableForLaunch(filePath);
+      final result = await OpenFile.open(launchPath);
       if (result.type == ResultType.done) {
         // Exit immediately so the installer does not collide with a tray-minimized instance.
         await destroyTray();
         await exitApp();
       } else if (context.mounted) {
-        await openFile(context, FileType.other, filePath);
+        await openFile(context, FileType.other, launchPath);
       }
       return;
     }
@@ -435,6 +437,7 @@ class UpdateService extends Notifier<UpdateRuntimeState> {
     if (filePath == null || filePath.isEmpty) {
       return;
     }
+    await _ensureWindowsMediumIntegrity(filePath);
     final version = state.latestRelease?.version;
     if (version != null && version.isNotEmpty) {
       await _recordPendingCleanup(filePath, version);
@@ -648,6 +651,49 @@ class UpdateService extends Notifier<UpdateRuntimeState> {
       return path;
     } catch (_) {
       return null;
+    }
+  }
+
+  /// Raises the file's Windows Mandatory Integrity Level to Medium when a download
+  /// directory (such as a sandboxed Downloads folder) applies `Low Mandatory Level`.
+  ///
+  /// Without Medium IL, Windows launches the Inno Setup `.exe` at Low Integrity,
+  /// causing `ERROR_ACCESS_DENIED (5)` when Inno Setup creates `%TEMP%\is-*.tmp`.
+  Future<bool> _ensureWindowsMediumIntegrity(String filePath) async {
+    if (!Platform.isWindows || !filePath.toLowerCase().endsWith('.exe')) {
+      return true;
+    }
+    try {
+      final result = await Process.run('icacls.exe', [filePath, '/setintegritylevel', 'medium']);
+      if (result.exitCode == 0) {
+        return true;
+      }
+      _logger.warning('icacls /setintegritylevel medium failed (exit ${result.exitCode}): ${result.stderr}');
+      return false;
+    } catch (e) {
+      _logger.warning('Could not update Windows integrity level for $filePath: $e');
+      return false;
+    }
+  }
+
+  /// Ensures a Windows `.exe` installer can run at Medium Integrity, falling back
+  /// to a staged copy under the system temporary directory if `icacls` cannot
+  /// update the file's integrity label in place (e.g. non-NTFS or restricted ACLs).
+  Future<String> _prepareWindowsExecutableForLaunch(String filePath) async {
+    if (await _ensureWindowsMediumIntegrity(filePath)) {
+      return filePath;
+    }
+    try {
+      final tempDir = await getTemporaryDirectory();
+      final stagingDir = Directory(p.join(tempDir.path, 'LocalSend-Installer'));
+      await stagingDir.create(recursive: true);
+      final stagedPath = p.join(stagingDir.path, p.basename(filePath));
+      await File(filePath).copy(stagedPath);
+      await _ensureWindowsMediumIntegrity(stagedPath);
+      return stagedPath;
+    } catch (e) {
+      _logger.warning('Could not stage Windows installer copy: $e');
+      return filePath;
     }
   }
 

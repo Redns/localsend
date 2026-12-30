@@ -7,9 +7,9 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: "Release tag (e.g. v1.19.2-tailscale.6)"
+        description: "Release tag (e.g. v1.19.2-tailscale.7)"
         required: true
-        default: "v1.19.2-tailscale.6"
+        default: "v1.19.2-tailscale.7"
       publish_run_id:
         description: "Optional: publish existing artifacts from a previous workflow run ID without rebuilding"
         required: false
@@ -341,6 +341,7 @@ jobs:
           - **仓库与下载链接**：更新 README 与应用「关于」页中的项目及发布页链接指向 \`Redns/localsend\`。
 
           ### 修复
+          - **Windows 低完整性下载目录导致安装报「错误 5: 拒绝访问」**：下载完成与启动 \`.exe\` 安装器前自动通过 \`icacls\` 将文件提升为 \`Medium Mandatory Level\`（失败时自动复制到系统临时目录再启动），避免 Inno Setup 无法创建 \`%TEMP%\\is-*.tmp\`。
           - **Windows 安装覆盖卡住**：安装器在覆盖前自动退出后台托盘中的 \`localsend_app.exe\`，同时在 Win32 层响应 \`WM_ENDSESSION\` 并在应用内点击安装更新时主动退出托盘。
           - **GitHub 检查更新 403**：优先拉取 \`latest.json\` 规避匿名 API 限流，并在代理受限/403 时自动尝试直连回退。
 
